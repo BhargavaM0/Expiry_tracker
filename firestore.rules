@@ -1,0 +1,436 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable Hardened Global Helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function parentUserExists(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    function isValidDateString(val) {
+      return val is string && val.size() == 10 && val.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidCategory(val) {
+      return val in [
+        'Dairy',
+        'Fruits and Vegetables',
+        'Bakery',
+        'Meat and Seafood',
+        'Liquids and Beverages',
+        'Pantry / Dry Goods',
+        'Canned and Packaged Foods',
+        'Medicines',
+        'Cosmetics',
+        'Household Products',
+        'Other'
+      ];
+    }
+
+    function isValidStorageType(val) {
+      return val in [
+        'Refrigerated / Chilled',
+        'Frozen',
+        'Pantry / Shelf-Stable',
+        'Countertop',
+        'Medicine Cabinet'
+      ];
+    }
+
+    function isValidProductForm(val) {
+      return val in ['Solid', 'Liquid', 'Semi-Solid', 'Powder', 'Gel / Cream'];
+    }
+
+    function isValidIntervals(arr) {
+      return arr is list && arr.size() >= 1 && arr.size() <= 10 && arr[0] is int && arr[0] >= 0 && arr[0] <= 365;
+    }
+
+    function isValidThresholds(t) {
+      return t is map &&
+        t.keys().hasAll(['safeMinDays', 'approachingMinDays', 'nearExpiryMinDays']) &&
+        t.keys().hasOnly(['safeMinDays', 'approachingMinDays', 'nearExpiryMinDays']) &&
+        t.safeMinDays is int && t.safeMinDays >= 2 && t.safeMinDays <= 365 &&
+        t.approachingMinDays is int && t.approachingMinDays >= 1 && t.approachingMinDays < t.safeMinDays &&
+        t.nearExpiryMinDays is int && t.nearExpiryMinDays >= 0 && t.nearExpiryMinDays <= 30;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'userName',
+          'householdLabel',
+          'reminderIntervals',
+          'thresholds',
+          'defaultViewMode',
+          'browserNotificationsEnabled',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid',
+          'userName',
+          'householdLabel',
+          'photoURL',
+          'reminderIntervals',
+          'thresholds',
+          'defaultViewMode',
+          'browserNotificationsEnabled',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.uid == userId &&
+        data.uid == request.auth.uid &&
+        data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80 &&
+        data.householdLabel is string && data.householdLabel.size() >= 1 && data.householdLabel.size() <= 100 &&
+        (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 512)) &&
+        isValidIntervals(data.reminderIntervals) &&
+        isValidThresholds(data.thresholds) &&
+        data.defaultViewMode in ['grid', 'list'] &&
+        data.browserNotificationsEnabled is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProduct(data, userId, productId) {
+      return data.keys().hasAll([
+          'id',
+          'userId',
+          'name',
+          'category',
+          'storageType',
+          'productForm',
+          'quantity',
+          'unit',
+          'purchaseDate',
+          'expiryDateSource',
+          'verificationStatus',
+          'status',
+          'reminderIntervals',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'userId',
+          'name',
+          'category',
+          'storageType',
+          'productForm',
+          'imageUrl',
+          'barcode',
+          'batchNumber',
+          'quantity',
+          'unit',
+          'purchaseDate',
+          'manufacturingDate',
+          'expiryDate',
+          'expiryDateSource',
+          'ocrConfidence',
+          'verificationStatus',
+          'storageLocation',
+          'notes',
+          'status',
+          'consumedAt',
+          'reminderIntervals',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.id == productId &&
+        isValidId(data.userId) &&
+        data.userId == userId &&
+        data.userId == request.auth.uid &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        isValidCategory(data.category) &&
+        isValidStorageType(data.storageType) &&
+        isValidProductForm(data.productForm) &&
+        (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 300)) &&
+        (!('barcode' in data) || (data.barcode is string && data.barcode.size() <= 64)) &&
+        (!('batchNumber' in data) || (data.batchNumber is string && data.batchNumber.size() <= 64)) &&
+        data.quantity is number && data.quantity > 0 && data.quantity <= 100000 &&
+        data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 24 &&
+        isValidDateString(data.purchaseDate) &&
+        (!('manufacturingDate' in data) || data.manufacturingDate == null || isValidDateString(data.manufacturingDate)) &&
+        (!('expiryDate' in data) || data.expiryDate == null || isValidDateString(data.expiryDate)) &&
+        data.expiryDateSource in ['OCR Extraction', 'GS1 Barcode', 'Manual Entry', 'Retailer POS'] &&
+        (!('ocrConfidence' in data) || (data.ocrConfidence is number && data.ocrConfidence >= 0 && data.ocrConfidence <= 100)) &&
+        data.verificationStatus in ['Verified', 'Needs Confirmation', 'Unrecorded'] &&
+        (!('storageLocation' in data) || (data.storageLocation is string && data.storageLocation.size() <= 120)) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+        data.status in ['Active', 'Consumed'] &&
+        (!('consumedAt' in data) || (data.consumedAt is string && data.consumedAt.size() <= 40)) &&
+        isValidIntervals(data.reminderIntervals) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data, userId, notificationId) {
+      return data.keys().hasAll([
+          'id',
+          'userId',
+          'productId',
+          'productName',
+          'category',
+          'storageType',
+          'scheduledFor',
+          'triggerOffsetDays',
+          'notificationType',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'userId',
+          'productId',
+          'productName',
+          'productImageUrl',
+          'category',
+          'storageType',
+          'expiryDate',
+          'scheduledFor',
+          'triggerOffsetDays',
+          'notificationType',
+          'status',
+          'userResponse',
+          'snoozeUntil',
+          'responseTimestamp',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.id == notificationId &&
+        isValidId(data.userId) &&
+        data.userId == userId &&
+        data.userId == request.auth.uid &&
+        isValidId(data.productId) &&
+        data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 120 &&
+        (!('productImageUrl' in data) || (data.productImageUrl is string && data.productImageUrl.size() <= 300)) &&
+        isValidCategory(data.category) &&
+        isValidStorageType(data.storageType) &&
+        (!('expiryDate' in data) || data.expiryDate == null || isValidDateString(data.expiryDate)) &&
+        data.scheduledFor is string && data.scheduledFor.size() >= 1 && data.scheduledFor.size() <= 40 &&
+        data.triggerOffsetDays is int && data.triggerOffsetDays >= -30 && data.triggerOffsetDays <= 365 &&
+        data.notificationType in ['Upcoming Expiry', 'Expiring Today', 'Expired Alert', 'Snoozed Reminder'] &&
+        data.status in ['Pending', 'Snoozed', 'Responded', 'Cancelled'] &&
+        (!('userResponse' in data) || data.userResponse in ['Yes, Used It', 'Not Yet', 'Remind Me Later', 'Partially Used']) &&
+        (!('snoozeUntil' in data) || (data.snoozeUntil is string && data.snoozeUntil.size() <= 40)) &&
+        (!('responseTimestamp' in data) || (data.responseTimestamp is string && data.responseTimestamp.size() <= 40)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidConsumptionRecord(data, userId, recordId) {
+      return data.keys().hasAll([
+          'id',
+          'userId',
+          'productId',
+          'productName',
+          'category',
+          'quantityConsumed',
+          'unit',
+          'consumptionDate',
+          'consumptionType',
+          'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'userId',
+          'productId',
+          'productName',
+          'category',
+          'quantityConsumed',
+          'unit',
+          'consumptionDate',
+          'consumptionType',
+          'daysBeforeExpiry',
+          'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.id == recordId &&
+        isValidId(data.userId) &&
+        data.userId == userId &&
+        data.userId == request.auth.uid &&
+        isValidId(data.productId) &&
+        data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 120 &&
+        isValidCategory(data.category) &&
+        data.quantityConsumed is number && data.quantityConsumed > 0 && data.quantityConsumed <= 100000 &&
+        data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 24 &&
+        isValidDateString(data.consumptionDate) &&
+        data.consumptionType in ['Full', 'Partial', 'Expired Discarded'] &&
+        (!('daysBeforeExpiry' in data) || data.daysBeforeExpiry == null || (data.daysBeforeExpiry is int && data.daysBeforeExpiry >= -3650 && data.daysBeforeExpiry <= 3650)) &&
+        data.createdAt is timestamp;
+    }
+
+    // User profile & household preferences (strictly owner-scoped)
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'userName',
+          'householdLabel',
+          'photoURL',
+          'reminderIntervals',
+          'thresholds',
+          'defaultViewMode',
+          'browserNotificationsEnabled',
+          'updatedAt'
+        ]);
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // Products subcollection
+      match /products/{productId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(productId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(productId) &&
+          isValidProduct(incoming(), userId, productId) &&
+          parentUserExists(userId) &&
+          incoming().status == 'Active' &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(productId) &&
+          isValidProduct(incoming(), userId, productId) &&
+          parentUserExists(userId) &&
+          existing().status != 'Consumed' &&
+          incoming().id == existing().id &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            (incoming().status == 'Active' &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'name',
+                'category',
+                'storageType',
+                'productForm',
+                'imageUrl',
+                'barcode',
+                'batchNumber',
+                'quantity',
+                'unit',
+                'purchaseDate',
+                'manufacturingDate',
+                'expiryDate',
+                'expiryDateSource',
+                'ocrConfidence',
+                'verificationStatus',
+                'storageLocation',
+                'notes',
+                'reminderIntervals',
+                'updatedAt'
+              ])) ||
+            (incoming().status == 'Consumed' &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'consumedAt', 'updatedAt']))
+          );
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(productId);
+      }
+
+      // Notifications subcollection
+      match /notifications/{notificationId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(notificationId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(notificationId) &&
+          isValidNotification(incoming(), userId, notificationId) &&
+          parentUserExists(userId) &&
+          incoming().status == 'Pending' &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(notificationId) &&
+          isValidNotification(incoming(), userId, notificationId) &&
+          parentUserExists(userId) &&
+          existing().status != 'Responded' &&
+          existing().status != 'Cancelled' &&
+          incoming().id == existing().id &&
+          incoming().userId == existing().userId &&
+          incoming().productId == existing().productId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'productName',
+              'productImageUrl',
+              'category',
+              'storageType',
+              'expiryDate',
+              'status',
+              'updatedAt'
+            ]) ||
+            (incoming().status == 'Snoozed' &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'status',
+                'notificationType',
+                'userResponse',
+                'snoozeUntil',
+                'scheduledFor',
+                'responseTimestamp',
+                'updatedAt'
+              ])) ||
+            ((incoming().status == 'Responded' || incoming().status == 'Cancelled') &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'status',
+                'userResponse',
+                'responseTimestamp',
+                'updatedAt'
+              ]))
+          );
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(notificationId);
+      }
+
+      // Consumption history subcollection (append-only audit log)
+      match /consumptionHistory/{recordId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(recordId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(recordId) &&
+          isValidConsumptionRecord(incoming(), userId, recordId) &&
+          parentUserExists(userId) &&
+          incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(recordId);
+      }
+    }
+  }
+}

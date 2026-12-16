@@ -1,0 +1,6 @@
+{
+  "name": "EXPIRY TRACKER",
+  "description": "AI-powered expiry date tracking and smart inventory management platform. Scan Smart. Track Better. Waste Less.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

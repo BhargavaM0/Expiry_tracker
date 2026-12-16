@@ -1,0 +1,430 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated household profile and preferences for EXPIRY TRACKER.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the account owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userName": {
+          "type": "string",
+          "description": "Display name shown in the dashboard greeting.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "householdLabel": {
+          "type": "string",
+          "description": "Household or kitchen name.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "photoURL": {
+          "type": "string",
+          "description": "Optional Google profile photo URL.",
+          "maxLength": 512
+        },
+        "reminderIntervals": {
+          "type": "array",
+          "description": "Days before expiry to generate reminders (bounded to max 10 values)."
+        },
+        "thresholds": {
+          "type": "object",
+          "description": "Day thresholds for Safe, Approaching, and Near Expiry status labels."
+        },
+        "defaultViewMode": {
+          "type": "string",
+          "enum": ["grid", "list"],
+          "description": "Preferred inventory layout."
+        },
+        "browserNotificationsEnabled": {
+          "type": "boolean",
+          "description": "Whether browser notification triggers are enabled."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was last updated."
+        }
+      },
+      "required": [
+        "uid",
+        "userName",
+        "householdLabel",
+        "reminderIntervals",
+        "thresholds",
+        "defaultViewMode",
+        "browserNotificationsEnabled",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Tracked food, beverage, medicine, or household product batch.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "Dairy",
+            "Fruits and Vegetables",
+            "Bakery",
+            "Meat and Seafood",
+            "Liquids and Beverages",
+            "Pantry / Dry Goods",
+            "Canned and Packaged Foods",
+            "Medicines",
+            "Cosmetics",
+            "Household Products",
+            "Other"
+          ]
+        },
+        "storageType": {
+          "type": "string",
+          "enum": [
+            "Refrigerated / Chilled",
+            "Frozen",
+            "Pantry / Shelf-Stable",
+            "Countertop",
+            "Medicine Cabinet"
+          ]
+        },
+        "productForm": {
+          "type": "string",
+          "enum": ["Solid", "Liquid", "Semi-Solid", "Powder", "Gel / Cream"]
+        },
+        "imageUrl": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "barcode": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "batchNumber": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "quantity": {
+          "type": "number"
+        },
+        "unit": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "purchaseDate": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "manufacturingDate": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "expiryDate": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "expiryDateSource": {
+          "type": "string",
+          "enum": ["OCR Extraction", "GS1 Barcode", "Manual Entry", "Retailer POS"]
+        },
+        "ocrConfidence": {
+          "type": "number"
+        },
+        "verificationStatus": {
+          "type": "string",
+          "enum": ["Verified", "Needs Confirmation", "Unrecorded"]
+        },
+        "storageLocation": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Active", "Consumed"]
+        },
+        "consumedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "reminderIntervals": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "name",
+        "category",
+        "storageType",
+        "productForm",
+        "quantity",
+        "unit",
+        "purchaseDate",
+        "expiryDateSource",
+        "verificationStatus",
+        "status",
+        "reminderIntervals",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "NotificationItem": {
+      "title": "NotificationItem",
+      "description": "Scheduled or snoozed expiry reminder requiring user acknowledgement.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "productId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "productName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "productImageUrl": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "Dairy",
+            "Fruits and Vegetables",
+            "Bakery",
+            "Meat and Seafood",
+            "Liquids and Beverages",
+            "Pantry / Dry Goods",
+            "Canned and Packaged Foods",
+            "Medicines",
+            "Cosmetics",
+            "Household Products",
+            "Other"
+          ]
+        },
+        "storageType": {
+          "type": "string",
+          "enum": [
+            "Refrigerated / Chilled",
+            "Frozen",
+            "Pantry / Shelf-Stable",
+            "Countertop",
+            "Medicine Cabinet"
+          ]
+        },
+        "expiryDate": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "scheduledFor": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "triggerOffsetDays": {
+          "type": "number"
+        },
+        "notificationType": {
+          "type": "string",
+          "enum": ["Upcoming Expiry", "Expiring Today", "Expired Alert", "Snoozed Reminder"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Pending", "Snoozed", "Responded", "Cancelled"]
+        },
+        "userResponse": {
+          "type": "string",
+          "enum": ["Yes, Used It", "Not Yet", "Remind Me Later", "Partially Used"]
+        },
+        "snoozeUntil": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "responseTimestamp": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "productId",
+        "productName",
+        "category",
+        "storageType",
+        "scheduledFor",
+        "triggerOffsetDays",
+        "notificationType",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ConsumptionRecord": {
+      "title": "ConsumptionRecord",
+      "description": "Immutable audit log of product consumption or discarded waste.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "productId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "productName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "Dairy",
+            "Fruits and Vegetables",
+            "Bakery",
+            "Meat and Seafood",
+            "Liquids and Beverages",
+            "Pantry / Dry Goods",
+            "Canned and Packaged Foods",
+            "Medicines",
+            "Cosmetics",
+            "Household Products",
+            "Other"
+          ]
+        },
+        "quantityConsumed": {
+          "type": "number"
+        },
+        "unit": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "consumptionDate": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "consumptionType": {
+          "type": "string",
+          "enum": ["Full", "Partial", "Expired Discarded"]
+        },
+        "daysBeforeExpiry": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "productId",
+        "productName",
+        "category",
+        "quantityConsumed",
+        "unit",
+        "consumptionDate",
+        "consumptionType",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user preferences, household metadata, and reminder configuration keyed by Auth UID."
+    },
+    "/users/{userId}/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "User-owned product inventory batches."
+    },
+    "/users/{userId}/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/NotificationItem" },
+      "description": "User-owned expiry reminder queue and response log."
+    },
+    "/users/{userId}/consumptionHistory/{recordId}": {
+      "schema": { "$ref": "#/entities/ConsumptionRecord" },
+      "description": "User-owned consumption and waste-avoidance history records."
+    }
+  }
+}

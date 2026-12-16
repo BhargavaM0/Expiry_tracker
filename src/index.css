@@ -1,0 +1,261 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Outfit", system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@keyframes egFadeSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes egScaleIn {
+  from {
+    opacity: 0;
+    transform: scale(0.98) translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes egDrawerIn {
+  from {
+    opacity: 0;
+    transform: translateX(-14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes egUrgentPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.34);
+  }
+  55% {
+    box-shadow: 0 0 0 5px rgba(220, 38, 38, 0);
+  }
+}
+
+@keyframes egToastShrink {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes egCelebratePop {
+  0% {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes egCelebrateRing {
+  0% {
+    opacity: 0.75;
+    transform: scale(0.75);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.9);
+  }
+}
+
+@layer utilities {
+  .saas-card {
+    transition:
+      transform 200ms cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 200ms cubic-bezier(0.16, 1, 0.3, 1),
+      border-color 180ms ease-out;
+  }
+  .saas-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 10px 24px -10px rgba(20, 69, 47, 0.16);
+  }
+
+  .spotlight-surface,
+  .spotlight-surface-amber,
+  .spotlight-surface-neutral {
+    overflow: hidden;
+  }
+
+  .spotlight-surface::before,
+  .spotlight-surface-amber::before,
+  .spotlight-surface-neutral::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 220ms ease-out;
+    z-index: 1;
+  }
+
+  .spotlight-surface::before {
+    background: radial-gradient(
+      360px circle at var(--spot-x, 50%) var(--spot-y, 50%),
+      rgba(34, 139, 93, 0.10),
+      transparent 70%
+    );
+  }
+
+  .spotlight-surface-amber::before {
+    background: radial-gradient(
+      340px circle at var(--spot-x, 50%) var(--spot-y, 50%),
+      rgba(217, 119, 6, 0.10),
+      transparent 70%
+    );
+  }
+
+  .spotlight-surface-neutral::before {
+    background: radial-gradient(
+      340px circle at var(--spot-x, 50%) var(--spot-y, 50%),
+      rgba(20, 69, 47, 0.07),
+      transparent 70%
+    );
+  }
+
+  .spotlight-surface:hover::before,
+  .spotlight-surface-amber:hover::before,
+  .spotlight-surface-neutral:hover::before {
+    opacity: 1;
+  }
+
+  .eg-badge-urgent {
+    animation: egUrgentPulse 2.4s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  }
+
+  .eg-toast-progress {
+    transform-origin: left;
+    animation: egToastShrink 4500ms linear forwards;
+  }
+
+  .eg-celebrate-check {
+    animation: egCelebratePop 340ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  .eg-celebrate-ring {
+    animation: egCelebrateRing 650ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+
+  .saas-btn {
+    transition:
+      transform 150ms cubic-bezier(0.16, 1, 0.3, 1),
+      background-color 160ms ease-out,
+      border-color 160ms ease-out,
+      color 160ms ease-out,
+      box-shadow 160ms ease-out;
+  }
+  .saas-btn:hover:not(:disabled) {
+    box-shadow: 0 2px 8px -4px rgba(20, 69, 47, 0.22);
+  }
+  .saas-btn:active:not(:disabled) {
+    transform: scale(0.98);
+  }
+  .saas-btn:focus-visible {
+    outline: 2px solid #14452f;
+    outline-offset: 2px;
+  }
+
+  .saas-nav-item {
+    transition:
+      transform 150ms cubic-bezier(0.16, 1, 0.3, 1),
+      background-color 160ms ease-out,
+      color 160ms ease-out;
+  }
+  .saas-nav-item:active:not(:disabled) {
+    transform: scale(0.985);
+  }
+  .saas-nav-item:focus-visible {
+    outline: 2px solid #14452f;
+    outline-offset: 2px;
+  }
+
+  .saas-panel-enter {
+    animation: egFadeSlideUp 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  .saas-modal-enter {
+    animation: egScaleIn 190ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  .saas-dropdown-enter {
+    animation: egScaleIn 160ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  .saas-toast-enter {
+    animation: egFadeSlideUp 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  .saas-drawer-enter {
+    animation: egDrawerIn 210ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+}
+
+@media (hover: none) {
+  .spotlight-surface::before,
+  .spotlight-surface-amber::before,
+  .spotlight-surface-neutral::before {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+  .saas-card:hover,
+  .saas-btn:active:not(:disabled),
+  .saas-nav-item:active:not(:disabled) {
+    transform: none !important;
+  }
+  .spotlight-surface::before,
+  .spotlight-surface-amber::before,
+  .spotlight-surface-neutral::before {
+    display: none !important;
+  }
+  .eg-badge-urgent {
+    animation: none !important;
+    box-shadow: none !important;
+  }
+}

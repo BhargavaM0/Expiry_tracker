@@ -1,0 +1,837 @@
+# PRODUCT REQUIREMENTS DOCUMENT (PRD)
+# EXPIRYGUARD
+### AI-Powered Expiry Date Tracking and Smart Inventory Management System
+
+**Product Type:** Responsive Web Application / Mobile-Friendly PWA  
+**Project Stage:** Phase-I Working Prototype  
+**Primary Goal:** Build a fully interactive, presentation-ready prototype using Google AI Studio.
+
+---
+
+# 1. PRODUCT VISION
+
+ExpiryGuard is an AI-powered product expiry tracking and smart inventory management platform that helps users manage groceries, food items, medicines, cosmetics, and other household products.
+
+Users can scan products using their mobile camera, automatically identify product information, extract expiry dates using OCR, and save products into a centralised digital inventory.
+
+The application monitors each product's expiry date, displays colour-coded expiry statuses, and sends reminders before products expire.
+
+The most important feature is an interactive notification system that asks users whether they have consumed or used a product. Based on their response, the system updates the inventory and manages future reminders automatically.
+
+ExpiryGuard aims to reduce unnecessary waste, improve household inventory management, and make expiry tracking effortless.
+
+**Core philosophy: Scan → Store → Track → Remind → Respond → Update.**
+
+# 2. TARGET USERS
+
+The application should support:
+
+- Individuals and families managing household groceries.
+- College students living in hostels or shared accommodation.
+- Working professionals managing household supplies.
+- Small grocery stores and retailers.
+- Restaurants and food storage facilities.
+
+# 3. CORE FEATURES AND FUNCTIONAL REQUIREMENTS
+
+## 3.1 User Dashboard
+
+Create a modern dashboard displaying:
+
+- Total products stored.
+- Products expiring soon.
+- Products already expired.
+- Products with a long remaining shelf life.
+- Products marked as consumed.
+- Total estimated waste avoided.
+- Upcoming expiry reminders.
+
+Display the information using attractive statistic cards, charts, progress indicators, and product summaries.
+
+The dashboard must update automatically whenever a product is added, consumed, edited, or deleted.
+
+Include a section called **Priority Actions**, showing the products that require the user's immediate attention.
+
+## 3.2 Mobile Camera Product Scanner
+
+This is one of the most important features.
+
+Users must be able to open ExpiryGuard on their mobile phones and scan products using the device camera.
+
+The scanning process should work as follows:
+
+1. User clicks the Scan Product button.
+2. The application requests camera permission.
+3. The camera opens with a scanning interface.
+4. User scans the barcode or captures an image of the product packaging.
+5. The system attempts to identify the product.
+6. OCR analyses the packaging and attempts to extract:
+   - Product name.
+   - Expiry date.
+   - Manufacturing date, if available.
+   - Batch number, if available.
+   - Product category.
+7. Display the extracted information for user verification.
+8. User confirms or corrects the details.
+9. The product is saved into the inventory.
+
+**Important scanning requirements:**
+
+- Support barcode scanning.
+- Support image capture using the mobile camera.
+- Support OCR-based expiry date extraction.
+- Allow users to upload an existing product image.
+- Provide manual entry whenever scanning fails.
+- Never automatically save an uncertain expiry date without user confirmation.
+- Display a confidence indicator when OCR is used.
+- Allow users to retake the image if the expiry date is unclear.
+
+A normal barcode may identify the product without containing its expiry date. Therefore, use barcode lookup for product identification and OCR or supported retailer data for expiry extraction.
+
+If a barcode does not provide an expiry date, ask the user to capture the printed expiry date or enter it manually.
+
+## 3.3 Smart Product Inventory
+
+Create a dedicated My Inventory page.
+
+Each product must have:
+
+- Product name.
+- Product image.
+- Category.
+- Quantity.
+- Unit of measurement.
+- Purchase date.
+- Expiry date.
+- Manufacturing date (optional).
+- Batch number (optional).
+- Storage location (optional).
+- Date added.
+- Expiry status.
+- Data source (manual, OCR, barcode, or POS).
+- Reminder settings.
+
+Users must be able to:
+
+- Add products.
+- Edit product details.
+- Delete products.
+- Search products.
+- Filter by category.
+- Sort by expiry date.
+- View only expiring products.
+- View expired products.
+- Mark products as consumed.
+- Update product quantities.
+- View product details.
+
+Provide both grid and list views.
+
+## 3.4 Colour-Coded Expiry Management
+
+Every product must have a clearly visible colour-coded expiry label.
+
+Use the following status system:
+
+| Colour | Status | Meaning |
+|---|---|---|
+| Green | Safe | More than 7 days remaining |
+| Yellow | Approaching | 4–7 days remaining |
+| Orange | Near Expiry | 1–3 days remaining |
+| Red | Expiring Today | Expires today |
+| Dark Red | Expired | Expiry date has passed |
+| Grey | Consumed | Product marked as used |
+
+These default thresholds should be configurable.
+
+Display the colour label on:
+
+- Product cards.
+- Inventory lists.
+- Dashboard summaries.
+- Expiry calendar.
+- Notification panels.
+
+Also display the actual remaining time.
+
+Examples:
+
+- "Expires in 15 days"
+- "Expires in 3 days"
+- "Expires tomorrow"
+- "Expires today"
+- "Expired 2 days ago"
+
+Never rely on colour alone. Every status must also have a readable text label and suitable icon.
+
+## 3.5 Smart Countdown Timer
+
+Every active product should have its own expiry countdown.
+
+Examples:
+
+- Milk: 2 days remaining.
+- Bread: 1 day remaining.
+- Rice: 120 days remaining.
+
+The countdown should update automatically based on the expiry date.
+
+Requirements:
+
+- Display days remaining.
+- Display hours when expiry is within 24 hours, where appropriate.
+- Update product status automatically.
+- Update dashboard statistics automatically.
+- Stop the countdown when a product is marked as consumed or removed.
+- Handle expired products correctly.
+- Use the user's local timezone consistently.
+
+The timer must be based on the recorded expiry date, not an arbitrary countdown that can become inaccurate after refreshing the page.
+
+## 3.6 Intelligent Notification and Reminder System
+
+This should be one of ExpiryGuard's strongest features.
+
+The application should generate reminders based on the product's expiry date.
+
+Default notification schedule:
+
+- 7 days before expiry.
+- 3 days before expiry.
+- 1 day before expiry.
+- On the expiry date.
+
+Users should be able to customise these reminder intervals.
+
+Every notification must show:
+
+- Product name.
+- Product image, if available.
+- Expiry date.
+- Remaining time.
+- Current expiry status.
+- Available actions.
+
+Example notification:
+
+**Your milk is expiring soon!**
+
+Your milk expires in 2 days.
+
+Have you used this product?
+
+[Yes, Used It] [Not Yet] [Remind Me Later]
+
+### Notification interaction logic
+
+**Option A: Yes, Used It**
+
+When the user clicks this:
+
+- Mark the product as consumed.
+- Stop its countdown.
+- Cancel all future reminders for that product.
+- Change its status to Consumed.
+- Update dashboard statistics.
+- Record the consumption date.
+
+**Option B: Not Yet**
+
+When the user clicks this:
+
+- Keep the product active.
+- Maintain its expiry countdown.
+- Schedule the next reminder.
+- Continue monitoring the product.
+
+**Option C: Remind Me Later**
+
+Provide snooze options:
+
+- Remind me in 3 hours.
+- Remind me tomorrow.
+- Remind me in 1 day.
+
+The reminder should be rescheduled accordingly.
+
+**Option D: Ignore Notification**
+
+If the user does not respond:
+
+- Keep the product active.
+- Do not mark it as consumed.
+- Maintain its expiry timer.
+- Show it in pending notifications.
+- Continue the configured reminder schedule.
+
+### Partial consumption
+
+Not every product is consumed completely at once.
+
+If the user selects that a product was partially used:
+
+- Allow them to reduce the quantity.
+- Keep the remaining quantity in inventory.
+- Continue the expiry countdown for the remaining product.
+- Allow the user to update its storage information.
+
+### Notification centre
+
+Create a dedicated Notifications page where users can:
+
+- View current reminders.
+- View previously received reminders.
+- See pending responses.
+- Mark products as consumed.
+- Snooze reminders.
+- Open the relevant product.
+- Clear completed notifications.
+
+**Technical requirement:** For the prototype, implement working in-app notifications and browser notifications where permission is granted. If true background push notifications are implemented, use a service worker and suitable backend scheduling. Do not claim that notifications will work after the browser is closed unless that functionality is actually implemented.
+
+## 3.7 AI-Powered Product Categorisation
+
+The application should automatically categorise products into groups such as:
+
+- Dairy.
+- Fruits and Vegetables.
+- Bakery.
+- Packaged Food.
+- Beverages.
+- Medicines.
+- Cosmetics.
+- Household Products.
+- Other.
+
+AI should assist with identifying product categories from names, barcode information, or package images.
+
+Users should be able to correct an incorrect category.
+
+## 3.8 AI-Powered Expiry Insights
+
+Create an AI Insights section.
+
+It should provide useful information such as:
+
+- Which products are most urgent.
+- Which products should be consumed first.
+- Which categories have the most expiring products.
+- How many products expired during a selected period.
+- Estimated food waste avoided.
+- Suggestions for managing inventory more efficiently.
+
+Example:
+
+"You have 3 products expiring within the next 48 hours. Consider using them first."
+
+"Your dairy category currently has the highest number of products approaching expiry."
+
+Do not claim that AI can determine whether food or medicine is safe to consume.
+
+Never replace the manufacturer's expiry date with an AI-generated estimate.
+
+If an indicative shelf-life estimate is introduced, clearly label it as an estimate and never treat it as a verified expiry date.
+
+## 3.9 Expiry Calendar
+
+Create a calendar page that displays product expiry dates.
+
+Requirements:
+
+- Monthly calendar view.
+- Upcoming expiry dates.
+- Colour-coded product indicators.
+- Clickable dates.
+- Product details when a date is selected.
+- Filters by category.
+- Navigation between months.
+
+Users should quickly understand which days have the highest number of expiring products.
+
+## 3.10 Retailer POS Integration
+
+This is an important differentiating feature of ExpiryGuard.
+
+The proposed system should support integration with supermarket checkout systems.
+
+Expected workflow:
+
+1. Customer purchases a product.
+2. Retailer checkout scanner identifies the product.
+3. POS system provides product information and available batch/expiry information.
+4. ExpiryGuard receives the information through an API.
+5. The product is added to the user's inventory.
+6. The expiry countdown and reminders are activated.
+
+For the prototype, create a **Simulated Retailer POS Portal**.
+
+The portal should allow a demonstration of:
+
+- Selecting a product.
+- Entering a barcode.
+- Entering a batch number.
+- Entering an expiry date.
+- Selecting quantity.
+- Simulating a purchase.
+- Sending the product to a demo user's inventory.
+
+Show a success message when a simulated purchase is transferred.
+
+Clearly label this as a simulated integration, not a live connection with an actual supermarket.
+
+Retailer integrations must support batch-specific expiry information when available. Ordinary product barcodes do not necessarily contain expiry dates.
+
+## 3.11 Product Data Reliability
+
+Every recorded expiry date must have a source.
+
+Supported sources:
+
+- OCR extraction.
+- Supported GS1 barcode data.
+- Retailer POS integration.
+- Manual user entry.
+
+Display the source in the product details page.
+
+For OCR-derived dates, provide a verification status.
+
+Allow users to correct the expiry date at any time.
+
+If the date cannot be confidently extracted, ask the user to enter it manually.
+
+## 3.12 Waste Reduction Analytics
+
+Create a dedicated analytics section showing:
+
+- Products consumed before expiry.
+- Products that expired unused.
+- Products currently approaching expiry.
+- Monthly consumption trends.
+- Category-wise expiry distribution.
+- Estimated waste avoided.
+
+Use charts and visual summaries.
+
+Clearly distinguish actual recorded consumption from estimated waste avoided. Do not invent financial savings or environmental impact figures.
+
+# 4. APPLICATION PAGES AND NAVIGATION
+
+Build the following pages:
+
+| Page | Main Purpose |
+|---|---|
+| Landing Page | Introduce ExpiryGuard and its benefits |
+| Dashboard | Overall product and expiry summary |
+| My Inventory | Manage all stored products |
+| Scan Product | Scan barcode or capture packaging |
+| Add Product | Manual product entry |
+| Expiry Calendar | Visual expiry schedule |
+| Notifications | Manage reminders and responses |
+| AI Insights | Smart recommendations and analytics |
+| Waste Analytics | Track expiry and consumption trends |
+| Retailer Portal | Demonstrate simulated POS integration |
+| Settings | Configure reminders, categories and preferences |
+| Product Details | View and edit individual product information |
+
+Use a clean sidebar navigation on desktop and a mobile-friendly navigation menu on smaller screens.
+
+# 5. COMPLETE USER JOURNEYS
+
+## Journey A: Adding a product through a mobile scan
+
+1. User opens ExpiryGuard on their phone.
+2. User selects Scan Product.
+3. Camera opens after permission is granted.
+4. User scans the barcode or captures the package.
+5. Product information is extracted.
+6. OCR attempts to read the expiry date.
+7. User reviews the extracted details.
+8. User confirms and saves.
+9. Product appears in inventory.
+10. Expiry countdown starts.
+11. Reminder schedule is created.
+
+## Journey B: Receiving an expiry notification
+
+1. User receives an expiry reminder.
+2. Notification displays the product and remaining time.
+3. User selects "Yes, Used It".
+4. Product status changes to Consumed.
+5. Countdown is stopped.
+6. Future reminders are cancelled.
+7. Dashboard statistics update.
+
+## Journey C: User ignores the notification
+
+1. User receives a reminder.
+2. User does not respond.
+3. Product remains active.
+4. Countdown continues.
+5. Product remains in pending notifications.
+6. The next scheduled reminder is generated.
+
+## Journey D: Retailer purchase integration
+
+1. Product is selected in the simulated POS portal.
+2. Product and batch details are entered.
+3. A simulated purchase is completed.
+4. Product information is transferred to the user's inventory.
+5. Expiry monitoring begins.
+
+# 6. IMPORTANT PRODUCT QUESTIONS AND DESIGN DECISIONS
+
+The following decisions should guide the implementation.
+
+**Q1. What if the barcode doesn't contain an expiry date?**
+
+Use OCR to read the printed expiry date. If OCR fails, ask the user to enter it manually.
+
+**Q2. What if OCR reads the wrong date?**
+
+Display the extracted date for confirmation before saving.
+
+**Q3. What if the same product is purchased multiple times with different expiry dates?**
+
+Treat each purchase batch as a separate inventory entry. Do not overwrite the previous batch's expiry date.
+
+**Q4. What if the user buys ten units of the same product?**
+
+Allow quantity-based tracking. For products sharing the same batch and expiry date, they may be grouped together.
+
+**Q5. What if the user consumes only some of the quantity?**
+
+Allow partial consumption and update the remaining quantity without deleting the inventory entry.
+
+**Q6. What if the user forgets to respond to a notification?**
+
+Keep the product active and continue the reminder schedule. Never assume that an ignored notification means the product was consumed.
+
+**Q7. What if the user changes the expiry date?**
+
+Recalculate the countdown and reschedule future reminders.
+
+**Q8. What if the product is already expired when added?**
+
+Save it with an Expired status and show an appropriate warning.
+
+**Q9. What if the user has multiple products expiring on the same day?**
+
+Group them into a daily reminder summary while retaining individual product actions.
+
+**Q10. What if the user disables notifications?**
+
+Continue showing reminders inside the application and display a prompt explaining how to enable browser notifications.
+
+**Q11. What if the user deletes a product?**
+
+Remove it from active inventory and cancel its future reminders. Keep historical analytics only if appropriate and supported.
+
+**Q12. What if a product has no expiry date?**
+
+Allow the product to be stored without an expiry date, label it "Expiry Not Recorded", and do not create a false countdown.
+
+**Q13. What if the user has multiple devices?**
+
+Design the application so that a future authenticated backend can synchronise inventory across devices. For the prototype, clearly distinguish local demo storage from cloud synchronisation.
+
+**Q14. What if the user wants to track medicines?**
+
+Allow medicine categorisation and expiry reminders, but do not make medical recommendations or claim that the application determines medicine safety.
+
+**Q15. How do we prevent false claims about AI?**
+
+Use real implemented functionality where possible and clearly label simulated AI, simulated POS integration, and sample analytics.
+
+# 7. TECHNICAL ARCHITECTURE
+
+Build the prototype with a modular architecture.
+
+### Frontend
+- React.
+- TypeScript.
+- Modern responsive CSS.
+- Reusable components.
+- Responsive layouts for mobile, tablet, and desktop.
+
+### Backend
+Use a suitable API architecture for future integration.
+
+Potential technologies:
+- Python / FastAPI.
+- Node.js.
+- REST APIs.
+
+### Database
+Use a suitable persistent database.
+
+Preferred options:
+- Firebase / Firestore.
+- Supabase / PostgreSQL.
+
+For the initial demonstration, local persistence may be used if cloud credentials are unavailable.
+
+### AI and Image Processing
+- OCR for printed expiry-date extraction.
+- Barcode decoding for product identification.
+- AI-assisted product categorisation.
+- AI-generated inventory insights.
+
+### Notifications
+- In-app notification system.
+- Browser notifications.
+- Service worker and backend scheduling for future background push support.
+
+### Retailer Integration
+- REST API integration structure.
+- Simulated POS API for the prototype.
+- Support for batch-specific product data.
+
+# 8. DATA MODEL
+
+Create a suitable product data structure.
+
+Each inventory record should support:
+
+- Product ID.
+- User ID.
+- Product name.
+- Product category.
+- Product image.
+- Barcode.
+- Batch number.
+- Quantity.
+- Unit.
+- Purchase date.
+- Manufacturing date.
+- Expiry date.
+- Expiry date source.
+- OCR confidence, if applicable.
+- Verification status.
+- Storage location.
+- Current product status.
+- Created timestamp.
+- Updated timestamp.
+
+Create separate logical structures for:
+
+**Notifications**
+- Notification ID.
+- Product ID.
+- Scheduled time.
+- Notification type.
+- Status.
+- User response.
+- Snooze time.
+- Response timestamp.
+
+**Consumption History**
+- Product ID.
+- Quantity consumed.
+- Consumption date.
+- Consumption type (full or partial).
+
+**User Settings**
+- Reminder intervals.
+- Notification preferences.
+- Default expiry thresholds.
+- Preferred display settings.
+
+Use a data model that supports multiple batches of the same product.
+
+# 9. UI / UX DESIGN REQUIREMENTS
+
+The application must look like a premium, professionally developed SaaS product.
+
+### Visual identity
+
+Product name: **ExpiryGuard**
+
+Suggested tagline:
+
+**"Never Let Good Things Go to Waste."**
+
+Colour palette:
+- Primary: Deep Forest Green.
+- Secondary: Fresh Green.
+- Background: Off-white / Light Grey.
+- Text: Dark Charcoal.
+- Warning: Amber / Orange.
+- Danger: Red.
+- Success: Green.
+
+### Design style
+
+- Modern SaaS dashboard.
+- Minimal and clean layout.
+- Rounded cards.
+- Subtle shadows.
+- Professional typography.
+- Clear spacing.
+- Smooth transitions.
+- Modern icons.
+- Attractive charts.
+- Consistent button styles.
+- Responsive design.
+
+Avoid making the application look like a basic HTML college assignment.
+
+### Dashboard layout
+
+Include:
+
+1. Sidebar navigation.
+2. Top navigation with profile and notification icon.
+3. Welcome message.
+4. Statistic cards.
+5. Expiring Soon section.
+6. Recent Products section.
+7. Expiry overview chart.
+8. Priority Actions.
+9. Quick Scan Product button.
+
+The mobile interface must be equally polished and easy to navigate.
+
+# 10. SAMPLE DEMONSTRATION DATA
+
+Preload realistic sample products so the website looks populated immediately.
+
+Example products:
+
+| Product | Category | Quantity | Expiry Status |
+|---|---|---:|---|
+| Nandini Milk | Dairy | 1 L | Expires in 2 days |
+| Britannia Bread | Bakery | 1 Pack | Expires tomorrow |
+| Amul Butter | Dairy | 500 g | Expires in 12 days |
+| Tomatoes | Vegetables | 1 kg | Expires in 4 days |
+| Basmati Rice | Grains | 5 kg | Expires in 120 days |
+| Orange Juice | Beverages | 1 L | Expires in 6 days |
+| Paneer | Dairy | 200 g | Expires today |
+| Cooking Oil | Household Food | 1 L | Expires in 90 days |
+
+Use realistic product images where available.
+
+Make it possible to reset the demo data.
+
+All sample dates should be calculated relative to the current date so that the demonstration remains realistic.
+
+# 11. FUNCTIONAL ACCEPTANCE CRITERIA
+
+The prototype is considered successful when:
+
+1. Users can navigate between all main pages.
+2. Users can add products manually.
+3. Users can access the mobile camera scanner where supported.
+4. Users can upload product images.
+5. Barcode scanning works where supported.
+6. OCR can attempt to extract printed expiry dates where the necessary implementation is available.
+7. Users can verify and edit extracted data.
+8. Products appear in inventory after saving.
+9. Product countdowns update correctly.
+10. Colour-coded labels update based on remaining time.
+11. Dashboard statistics update when inventory changes.
+12. Users can mark products as consumed.
+13. Future reminders for consumed products are cancelled.
+14. Users can snooze reminders.
+15. Partial consumption updates quantity.
+16. Expiry calendar displays stored products.
+17. Search and filters work.
+18. The simulated POS portal can transfer products into inventory.
+19. The interface works on desktop and mobile.
+20. Data remains available after refreshing the application using the chosen persistence mechanism.
+
+# 12. DEVELOPMENT PRIORITIES
+
+Build the application in the following order.
+
+### Priority 1 — Essential for the demonstration
+- Professional landing page.
+- Responsive dashboard.
+- Product inventory.
+- Manual product addition.
+- Mobile camera and image upload interface.
+- Barcode scanning where supported.
+- Expiry countdown.
+- Colour-coded product labels.
+- Working notification centre.
+- Used / Not Yet / Remind Me Later interactions.
+- Persistent demo data.
+
+### Priority 2 — Important supporting features
+- OCR date extraction.
+- Expiry calendar.
+- AI categorisation.
+- AI insights.
+- Waste analytics.
+- Partial consumption.
+- Simulated retailer POS integration.
+
+### Priority 3 — Future development
+- Real retailer integrations.
+- Cloud user accounts.
+- Cross-device synchronisation.
+- Reliable background push notifications.
+- More advanced machine-learning models.
+- Real-time inventory integration.
+
+# 13. IMPORTANT IMPLEMENTATION INSTRUCTIONS FOR GOOGLE AI STUDIO
+
+You are acting as a senior full-stack engineer, UI/UX designer, and product architect.
+
+Build ExpiryGuard as a complete, polished, interactive web application based on this PRD.
+
+Do not simply generate a landing page or a static dashboard.
+
+**The application must be demonstrable.**
+
+Follow these instructions:
+
+1. Build every main page listed in the PRD.
+2. Implement functional navigation.
+3. Implement product addition, editing, deletion, and search.
+4. Make the dashboard statistics dynamic.
+5. Implement expiry-date calculations and colour-coded statuses.
+6. Implement the countdown using actual expiry dates.
+7. Make the notification actions functional.
+8. When a product is marked as consumed, cancel its pending reminders and update the dashboard.
+9. Implement partial consumption.
+10. Implement camera access and image upload where supported.
+11. Implement barcode scanning and OCR where technically available.
+12. If an external API or credential is unavailable, create a clearly labelled working demonstration fallback rather than a broken feature.
+13. Implement the simulated POS portal.
+14. Use persistent storage so data survives page refreshes.
+15. Include realistic demonstration data.
+16. Ensure that all major buttons perform meaningful actions.
+17. Include proper empty states, loading states, error messages, and success messages.
+18. Make the interface responsive, particularly for mobile scanning.
+19. Do not leave major sections as non-functional placeholders.
+20. Do not invent live retailer connections, successful OCR results, real AI processing, or background notification capabilities that have not actually been implemented.
+
+Before finishing, test the complete demonstration journey:
+
+**Open website → Scan or add a product → Confirm expiry date → Save product → View colour-coded inventory → Receive reminder → Mark as used → Verify countdown and reminders stop → Check dashboard updates.**
+
+The final result should look and behave like a real early-stage startup product that can be presented to a college project review panel.
+
+# 14. EXPECTED FINAL OUTPUT
+
+Deliver a complete, working ExpiryGuard web application with:
+
+- Professional landing page.
+- Responsive application dashboard.
+- Functional inventory management.
+- Mobile scanning interface.
+- Expiry-date extraction workflow.
+- Colour-coded expiry management.
+- Individual product countdowns.
+- Interactive reminders.
+- Consumption tracking.
+- AI insights.
+- Expiry calendar.
+- Waste analytics.
+- Simulated retailer POS portal.
+- Settings and user preferences.
+
+Prioritise working functionality, a polished user experience, and a realistic demonstration over unnecessary complexity.
+
+**EXPIRYGUARD — Scan Smart. Track Better. Waste Less.**
