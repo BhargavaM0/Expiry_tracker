@@ -17,6 +17,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useInventory } from '../context/InventoryContext';
+import { isEmbeddedIframe, isInAppBrowser } from '../firebase';
 import {
   COUNTRY_CODES,
   DEMO_EMAIL_MAGIC_CODE,
@@ -41,7 +42,10 @@ export const LoginPage: React.FC = () => {
     authReady,
     authLoading,
     authError,
+    authErrorCode,
     signInWithGoogle,
+    signInWithGoogleRedirect,
+    continueWithDemoAccount,
     signInWithEmail,
     signInWithPhone,
     clearAuthError,
@@ -51,6 +55,8 @@ export const LoginPage: React.FC = () => {
   } = useInventory();
 
   const [activeTab, setActiveTab] = useState<LoginTab>('google');
+  const inAppBrowser = isInAppBrowser();
+  const embeddedIframe = isEmbeddedIframe();
 
   // Email state
   const [emailMode, setEmailMode] = useState<EmailMode>('password');
@@ -267,38 +273,40 @@ export const LoginPage: React.FC = () => {
     <div className="min-h-screen bg-[#F6F8F6] text-[#18221D] flex flex-col">
       {/* Compact Header */}
       <header className="bg-white/95 backdrop-blur-md border-b border-[#E2E8E3]">
-        <div className="max-w-6xl mx-auto px-4 sm:px-8 h-16 flex items-center justify-between">
+        <div className="max-w-6xl mx-auto px-3 sm:px-8 h-16 flex items-center justify-between gap-2 min-w-0">
           <button
             type="button"
             onClick={() => navigate('landing')}
-            className="saas-btn flex items-center gap-2 font-display text-lg font-bold tracking-tight text-[#14452F] rounded-lg px-1.5 py-1"
+            className="saas-btn flex items-center gap-1.5 sm:gap-2 font-display text-base sm:text-lg font-bold tracking-tight text-[#14452F] rounded-lg px-1.5 py-1.5 shrink-0 whitespace-nowrap touch-manipulation cursor-pointer"
           >
-            <ShieldCheck className="w-5 h-5" aria-hidden="true" />
+            <ShieldCheck className="w-5 h-5 shrink-0" aria-hidden="true" />
             <span>EXPIRY TRACKER</span>
           </button>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
             <button
               type="button"
               onClick={() => navigate('dashboard')}
-              className="saas-btn text-xs sm:text-sm font-semibold text-[#14452F] hover:bg-[#EEF3EF] px-3 py-1.5 rounded-lg"
+              className="saas-btn min-h-[40px] text-xs sm:text-sm font-semibold text-[#14452F] hover:bg-[#EEF3EF] px-2.5 sm:px-3 py-1.5 rounded-lg whitespace-nowrap touch-manipulation cursor-pointer"
             >
-              Open Demo Workspace
+              <span className="sm:hidden">Demo</span>
+              <span className="hidden sm:inline">Open Demo Workspace</span>
             </button>
             <button
               type="button"
               onClick={() => navigate('landing')}
-              className="saas-btn text-xs sm:text-sm font-medium text-[#47564D] hover:text-[#14452F] inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg"
+              className="saas-btn min-h-[40px] text-xs sm:text-sm font-medium text-[#47564D] hover:text-[#14452F] inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-lg whitespace-nowrap touch-manipulation cursor-pointer"
             >
-              <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-              <span>Back to Home</span>
+              <ArrowLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span className="sm:hidden">Home</span>
+              <span className="hidden sm:inline">Back to Home</span>
             </button>
           </div>
         </div>
       </header>
 
       {/* Main Auth Container */}
-      <main className="flex-1 flex items-center justify-center px-4 py-8 sm:py-14">
+      <main className="flex-1 flex items-center justify-center px-3.5 sm:px-4 py-6 sm:py-14">
         <div className="max-w-5xl w-full grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
           {/* Left Brand Context Panel (below sign-in card on mobile) */}
           <section className="order-2 lg:order-1 lg:col-span-5 bg-[#14452F] text-white rounded-2xl p-7 sm:p-9 flex flex-col justify-between">
@@ -332,7 +340,7 @@ export const LoginPage: React.FC = () => {
           </section>
 
           {/* Right Multi-Method Authentication Card (first above fold on mobile) */}
-          <section className="order-1 lg:order-2 lg:col-span-7 bg-white border border-[#E2E8E3] rounded-2xl p-6 sm:p-8 flex flex-col justify-center saas-panel-enter">
+          <section className="order-1 lg:order-2 lg:col-span-7 min-w-0 bg-white border border-[#E2E8E3] rounded-2xl p-5 sm:p-8 flex flex-col justify-center saas-panel-enter">
             {!authReady ? (
               <div className="py-12 text-center space-y-3">
                 <Loader2 className="w-6 h-6 animate-spin text-[#14452F] mx-auto" aria-hidden="true" />
@@ -422,7 +430,7 @@ export const LoginPage: React.FC = () => {
                     role="tab"
                     aria-selected={activeTab === 'google'}
                     onClick={() => handleTabSwitch('google')}
-                    className={`saas-btn min-h-[40px] px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 ${
+                    className={`saas-btn min-h-[44px] px-2 sm:px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap touch-manipulation cursor-pointer ${
                       activeTab === 'google'
                         ? 'bg-white text-[#14452F] shadow-xs'
                         : 'text-[#47564D] hover:text-[#18221D]'
@@ -437,7 +445,7 @@ export const LoginPage: React.FC = () => {
                     role="tab"
                     aria-selected={activeTab === 'email'}
                     onClick={() => handleTabSwitch('email')}
-                    className={`saas-btn min-h-[40px] px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 ${
+                    className={`saas-btn min-h-[44px] px-2 sm:px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap touch-manipulation cursor-pointer ${
                       activeTab === 'email'
                         ? 'bg-white text-[#14452F] shadow-xs'
                         : 'text-[#47564D] hover:text-[#18221D]'
@@ -452,7 +460,7 @@ export const LoginPage: React.FC = () => {
                     role="tab"
                     aria-selected={activeTab === 'phone'}
                     onClick={() => handleTabSwitch('phone')}
-                    className={`saas-btn min-h-[40px] px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 ${
+                    className={`saas-btn min-h-[44px] px-2 sm:px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap touch-manipulation cursor-pointer ${
                       activeTab === 'phone'
                         ? 'bg-white text-[#14452F] shadow-xs'
                         : 'text-[#47564D] hover:text-[#18221D]'
@@ -466,24 +474,49 @@ export const LoginPage: React.FC = () => {
                 {/* GOOGLE SIGN-IN PANEL */}
                 {activeTab === 'google' && (
                   <div role="tabpanel" className="space-y-4 saas-panel-enter">
+                    {inAppBrowser && !authError && (
+                      <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-950 leading-relaxed break-words">
+                        You appear to be using an in-app browser. If Google blocks sign-in, open this page in Safari or Chrome, or use Email, Phone OTP, or the Demo Workspace below.
+                      </div>
+                    )}
+
                     {authError && (
                       <div
                         role="alert"
-                        className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-900 leading-relaxed"
+                        className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-900 leading-relaxed space-y-3 break-words"
                       >
-                        {authError}
+                        <p>{authError}</p>
+                        <div className="flex flex-col sm:flex-row flex-wrap gap-2">
+                          {!embeddedIframe && !inAppBrowser && authErrorCode !== 'auth/unconfigured' && (
+                            <button
+                              type="button"
+                              onClick={() => void signInWithGoogleRedirect()}
+                              disabled={authLoading}
+                              className="saas-btn min-h-[42px] px-3.5 py-2 rounded-lg bg-white border border-red-300 text-red-900 font-semibold text-xs hover:bg-red-100/50 touch-manipulation cursor-pointer disabled:opacity-60"
+                            >
+                              Try Redirect Sign-In
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={continueWithDemoAccount}
+                            className="saas-btn min-h-[42px] px-3.5 py-2 rounded-lg bg-[#14452F] text-white font-semibold text-xs hover:bg-[#0F3524] touch-manipulation cursor-pointer"
+                          >
+                            Continue with Demo Account
+                          </button>
+                        </div>
                       </div>
                     )}
 
                     <button
                       type="button"
-                      onClick={signInWithGoogle}
+                      onClick={() => void signInWithGoogle()}
                       disabled={authLoading}
-                      className="saas-btn w-full min-h-[48px] px-5 py-3 rounded-xl border border-[#D4DDD6] bg-white hover:bg-[#F9FBF9] text-[#18221D] font-semibold text-sm shadow-xs inline-flex items-center justify-center gap-3 disabled:opacity-60"
+                      className="saas-btn relative z-10 w-full min-h-[52px] px-4 sm:px-5 py-3 rounded-xl border border-[#C8D4CB] bg-white hover:bg-[#F9FBF9] active:bg-[#EEF3EF] text-[#18221D] font-semibold text-sm sm:text-base shadow-xs inline-flex items-center justify-center gap-3 disabled:opacity-60 touch-manipulation cursor-pointer select-none"
                     >
                       {authLoading ? (
                         <>
-                          <Loader2 className="w-5 h-5 animate-spin text-[#14452F]" aria-hidden="true" />
+                          <Loader2 className="w-5 h-5 animate-spin text-[#14452F] shrink-0" aria-hidden="true" />
                           <span>Signing in with Google...</span>
                         </>
                       ) : (
@@ -494,9 +527,18 @@ export const LoginPage: React.FC = () => {
                       )}
                     </button>
 
-                    <p className="text-xs text-[#5C6B62] leading-relaxed">
-                      Google Sign-In syncs your product batches, reminders, and consumption analytics securely across devices via Firestore.
-                    </p>
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-[#5C6B62] leading-relaxed">
+                      <p>
+                        Syncs your product batches, reminders, and analytics across devices via Firestore.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={continueWithDemoAccount}
+                        className="saas-btn shrink-0 self-start sm:self-auto font-semibold text-[#14452F] hover:underline py-1 touch-manipulation cursor-pointer whitespace-nowrap"
+                      >
+                        Use Demo Account
+                      </button>
+                    </div>
                   </div>
                 )}
 

@@ -767,21 +767,39 @@ export function lookupBarcode(rawBarcode: string): {
   entry?: BarcodeLookupEntry;
   gs1ExpiryDate?: string | null;
 } {
-  const cleaned = rawBarcode.trim();
+  const cleaned = rawBarcode.trim().replace(/^\][A-Za-z0-9]{2}/, '');
   // Support GS1-128 AI (17) YYMMDD if someone scans a pharmaceutical/retail GS1 code like 01...17261225
-  const gs1Match = cleaned.match(/\(17\)(\d{6})|17(\d{2})(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])$/);
+  const gs1Match = cleaned.match(/\(17\)(\d{6})|(?:^01\d{14}|[\x1d])17(\d{2})(0[1-9]|1[0-2])(\d{2})|17(\d{2})(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])$/);
   let gs1ExpiryDate: string | null = null;
   if (gs1Match) {
-    const digits = gs1Match[1] || `${gs1Match[2]}${gs1Match[3]}${gs1Match[4]}`;
+    const digits =
+      gs1Match[1] ||
+      (gs1Match[2] ? `${gs1Match[2]}${gs1Match[3]}${gs1Match[4]}` : `${gs1Match[5]}${gs1Match[6]}${gs1Match[7]}`);
     if (digits && digits.length === 6) {
       const yy = parseInt(digits.slice(0, 2), 10);
-      const mm = digits.slice(2, 4);
-      const dd = digits.slice(4, 6);
-      gs1ExpiryDate = `20${String(yy).padStart(2, '0')}-${mm}-${dd}`;
+      const year = yy >= 80 ? 1900 + yy : 2000 + yy;
+      const month = parseInt(digits.slice(2, 4), 10);
+      const day = parseInt(digits.slice(4, 6), 10);
+      if (month >= 1 && month <= 12) {
+        const resolvedDay = day === 0 ? new Date(year, month, 0).getDate() : day;
+        gs1ExpiryDate = `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(resolvedDay).padStart(2, '0')}`;
+      }
     }
   }
 
-  const entry = KNOWN_BARCODES[cleaned];
+  let lookupKey = cleaned;
+  const gtinParenMatch = cleaned.match(/\(01\)(\d{8,14})/);
+  const gtinRawMatch = cleaned.match(/^01(\d{14})/);
+  const extractedGtin = gtinParenMatch?.[1] || gtinRawMatch?.[1];
+  if (extractedGtin) {
+    lookupKey = extractedGtin.length === 14 && extractedGtin.startsWith('0')
+      ? extractedGtin.slice(1)
+      : extractedGtin;
+  } else if (/^0\d{13}$/.test(cleaned)) {
+    lookupKey = cleaned.slice(1);
+  }
+
+  const entry = KNOWN_BARCODES[lookupKey] || KNOWN_BARCODES[cleaned];
   if (entry) {
     return { found: true, entry, gs1ExpiryDate };
   }

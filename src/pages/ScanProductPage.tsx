@@ -30,7 +30,11 @@ import {
   type OpenFoodFactsPayload,
 } from '../utils/expiryLogic';
 import {
-  decodeBarcodeFromImage,
+  decodeBarcodeFromVideoFrame,
+  decodeScanResultFromImage,
+  getCameraMediaStream,
+  isNativeBarcodeDetectorSupported,
+  parseScannedCodePayload,
   resizeImageDataUrl,
   runClientOcrExtraction,
 } from '../utils/clientScanner';
@@ -74,15 +78,19 @@ export const ScanProductPage: React.FC = () => {
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const modalVideoRef = useRef<HTMLVideoElement | null>(null);
+  const scratchCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const barcodeLookupAbortRef = useRef<AbortController | null>(null);
+  const lockedCodeRef = useRef<string | null>(null);
+  const decodedExpiryDuringCaptureRef = useRef(false);
 
   const [cameraActive, setCameraActive] = useState(false);
   const [scannerModalOpen, setScannerModalOpen] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [barcodeDetectorSupported, setBarcodeDetectorSupported] = useState(false);
   const [liveLockedBarcode, setLiveLockedBarcode] = useState<string | null>(null);
+  const [liveScanFormat, setLiveScanFormat] = useState<string | null>(null);
 
   const [capturedImage, setCapturedImage] = useState<string | null>(null);
   const [ocrLoading, setOcrLoading] = useState(false);
@@ -92,7 +100,7 @@ export const ScanProductPage: React.FC = () => {
 
   const [barcodeLoading, setBarcodeLoading] = useState(false);
   const [barcodeNote, setBarcodeNote] = useState<string | null>(null);
-  const [barcodeMatchSource, setBarcodeMatchSource] = useState<'local' | 'openfoodfacts' | 'gs1' | null>(null);
+  const [barcodeMatchSource, setBarcodeMatchSource] = useState<'local' | 'openfoodfacts' | 'gs1' | 'qr' | null>(null);
 
   // Verification Form State (always requires explicit confirmation before saving)
   const [name, setName] = useState('');
@@ -111,17 +119,32 @@ export const ScanProductPage: React.FC = () => {
   const [storageLocation, setStorageLocation] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
 
+  const unlockLiveScan = useCallback(() => {
+    lockedCodeRef.current = null;
+    setLiveLockedBarcode(null);
+    setLiveScanFormat(null);
+  }, []);
+
   const stopCamera = useCallback(() => {
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
     }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+    if (modalVideoRef.current) {
+      modalVideoRef.current.srcObject = null;
+    }
     setCameraActive(false);
-    setLiveLockedBarcode(null);
-  }, []);
+    unlockLiveScan();
+  }, [unlockLiveScan]);
 
   useEffect(() => {
-    setBarcodeDetectorSupported(typeof window !== 'undefined' && 'BarcodeDetector' in window);
+    setBarcodeDetectorSupported(isNativeBarcodeDetectorSupported());
+    if (!scratchCanvasRef.current && typeof document !== 'undefined') {
+      scratchCanvasRef.current = document.createElement('canvas');
+    }
     return () => {
       stopCamera();
       barcodeLookupAbortRef.current?.abort();
@@ -129,89 +152,170 @@ export const ScanProductPage: React.FC = () => {
   }, [stopCamera]);
 
   const applyBarcodeEntry = useCallback(
-    (entry: {
-      name: string;
-      category: ProductCategory;
-      storageType: StorageType;
-      productForm: ProductForm;
-      defaultQuantity: number;
-      defaultUnit: string;
-      note: string;
-    }) => {
-      setName(entry.name);
-      setCategory(entry.category);
-      setStorageType(entry.storageType);
-      setProductForm(entry.productForm);
-      setQuantity(String(entry.defaultQuantity));
-      setUnit(entry.defaultUnit);
-      setBarcodeNote(entry.note);
+    (
+      entry: {
+        name: string;
+        category: ProductCategory;
+        storageType: StorageType;
+        productForm: ProductForm;
+        defaultQuantity: number;
+        defaultUnit: string;
+        note: string;
+      },
+      overrides?: {
+        name?: string | null;
+        category?: ProductCategory | null;
+        storageType?: StorageType | null;
+        productForm?: ProductForm | null;
+        quantity?: number | null;
+        unit?: string | null;
+        note?: string | null;
+      },
+    ) => {
+      setName(overrides?.name || entry.name);
+      setCategory(overrides?.category || entry.category);
+      setStorageType(overrides?.storageType || entry.storageType);
+      setProductForm(overrides?.productForm || entry.productForm);
+      setQuantity(String(overrides?.quantity ?? entry.defaultQuantity));
+      setUnit(overrides?.unit || entry.defaultUnit);
+      setBarcodeNote(overrides?.note || entry.note);
     },
     [],
   );
 
   const handleBarcodeCheck = useCallback(
-    async (rawCode: string, options?: { fromModal?: boolean; showToastOnMatch?: boolean }) => {
-      setBarcode(rawCode);
+    async (
+      rawCode: string,
+      options?: { fromModal?: boolean; showToastOnMatch?: boolean; format?: string },
+    ): Promise<{ foundExpiry: boolean }> => {
       const cleaned = rawCode.trim();
       barcodeLookupAbortRef.current?.abort();
 
       if (!cleaned) {
+        setBarcode('');
         setBarcodeLoading(false);
         setBarcodeNote(null);
         setBarcodeMatchSource(null);
-        return;
+        unlockLiveScan();
+        return { foundExpiry: false };
       }
 
-      const res = lookupBarcode(cleaned);
+      const parsed = parseScannedCodePayload(cleaned);
+      const isQrPayload =
+        options?.format === 'qr_code' ||
+        parsed.kind === 'json' ||
+        parsed.kind === 'gs1_digital_link' ||
+        parsed.kind === 'text' ||
+        parsed.kind === 'url';
 
-      if (res.gs1ExpiryDate) {
+      // Display normalized barcode when extracted from QR/URL/JSON/GS1, otherwise show the raw input
+      const displayCode = parsed.lookupBarcode || cleaned;
+      setBarcode(displayCode);
+
+      // Apply structured product details encoded directly inside QR codes immediately
+      if (parsed.productName) {
+        setName(parsed.productName);
+        if (!parsed.category) {
+          const suggested = suggestCategoryFromName(parsed.productName);
+          setCategory(suggested.category);
+          setStorageType(parsed.storageType || suggested.storageType);
+          setProductForm(parsed.productForm || suggested.productForm);
+          if (!parsed.unit) setUnit(suggested.unit);
+        }
+      }
+      if (parsed.category) setCategory(parsed.category);
+      if (parsed.storageType) setStorageType(parsed.storageType);
+      if (parsed.productForm) setProductForm(parsed.productForm);
+      if (parsed.quantity !== null && parsed.quantity !== undefined) {
+        setQuantity(String(parsed.quantity));
+      }
+      if (parsed.unit) setUnit(parsed.unit);
+      if (parsed.batchNumber) setBatchNumber(parsed.batchNumber);
+      if (parsed.manufacturingDate) setManufacturingDate(parsed.manufacturingDate);
+
+      let foundExpiry = false;
+      if (parsed.expiryDate) {
+        setExpiryDate(parsed.expiryDate);
+        setNoExpiryDate(false);
+        setExpirySource('GS1 Barcode');
+        foundExpiry = true;
+      }
+
+      const lookupCandidate = parsed.lookupBarcode || cleaned;
+      const res = lookupBarcode(lookupCandidate);
+
+      if (res.gs1ExpiryDate && !parsed.expiryDate) {
         setExpiryDate(res.gs1ExpiryDate);
         setNoExpiryDate(false);
         setExpirySource('GS1 Barcode');
+        foundExpiry = true;
       }
+
+      const resolvedExpiry = parsed.expiryDate || res.gs1ExpiryDate || null;
+      const qrOverrides = {
+        name: parsed.productName,
+        category: parsed.category,
+        storageType: parsed.storageType,
+        productForm: parsed.productForm,
+        quantity: parsed.quantity,
+        unit: parsed.unit,
+      };
+
+      const finishModalIfNeeded = () => {
+        if (options?.fromModal) {
+          setScannerModalOpen(false);
+          stopCamera();
+        }
+      };
 
       if (res.found && res.entry) {
         setBarcodeLoading(false);
-        applyBarcodeEntry(res.entry);
-        setBarcodeMatchSource(res.gs1ExpiryDate ? 'gs1' : 'local');
-        if (res.gs1ExpiryDate) {
-          setBarcodeNote(
-            `${res.entry.name} matched + GS1-128 AI (17) decoded expiry date: ${res.gs1ExpiryDate}. Please verify before saving.`,
+        const noteParts = [res.entry.name];
+        if (parsed.kind === 'gs1_digital_link') {
+          noteParts.push('matched via GS1 Digital Link');
+        } else if (parsed.kind === 'gs1_element' || res.gs1ExpiryDate) {
+          noteParts.push('matched + GS1 AI (17) decoded');
+        } else if (isQrPayload) {
+          noteParts.push('matched from QR code');
+        } else {
+          noteParts.push('matched local catalog');
+        }
+        if (resolvedExpiry) noteParts.push(`expiry date: ${resolvedExpiry}`);
+        if (parsed.batchNumber) noteParts.push(`batch: ${parsed.batchNumber}`);
+
+        applyBarcodeEntry(res.entry, {
+          ...qrOverrides,
+          note: `${noteParts.join(' · ')}. Please verify details before saving.`,
+        });
+        setBarcodeMatchSource(
+          resolvedExpiry ? 'gs1' : isQrPayload ? 'qr' : 'local',
+        );
+        if (options?.showToastOnMatch) {
+          pushToast(
+            'success',
+            resolvedExpiry
+              ? `Identified ${parsed.productName || res.entry.name} (Exp: ${resolvedExpiry}).`
+              : `Identified ${parsed.productName || res.entry.name}. Please confirm the expiry date.`,
           );
         }
-        if (options?.showToastOnMatch) {
-          pushToast('success', `Identified ${res.entry.name}. Please confirm the expiry date.`);
-        }
-        if (options?.fromModal) {
-          setScannerModalOpen(false);
-          stopCamera();
-        }
-        return;
+        finishModalIfNeeded();
+        return { foundExpiry };
       }
 
-      if (res.gs1ExpiryDate) {
-        setBarcodeLoading(false);
-        setBarcodeMatchSource('gs1');
-        setBarcodeNote(
-          `GS1-128 Application Identifier (17) decoded expiry date: ${res.gs1ExpiryDate}. Confirm product name and expiry date below.`,
-        );
-        if (options?.fromModal) {
-          setScannerModalOpen(false);
-          stopCamera();
-        }
-        return;
-      }
-
-      // Query Open Food Facts via /api/barcode/:code for unknown numeric retail barcodes (>= 8 chars)
-      if (/^\d{8,14}$/.test(cleaned)) {
+      // Query Open Food Facts via /api/barcode/:code for numeric retail barcodes (including those decoded from QR/GS1)
+      if (/^\d{8,14}$/.test(lookupCandidate)) {
         const controller = new AbortController();
         barcodeLookupAbortRef.current = controller;
         setBarcodeLoading(true);
-        setBarcodeMatchSource(null);
-        setBarcodeNote('Searching Open Food Facts product catalog...');
+        setBarcodeMatchSource(resolvedExpiry ? 'gs1' : isQrPayload ? 'qr' : null);
+        setBarcodeNote(
+          resolvedExpiry
+            ? `${parsed.summary} Searching Open Food Facts for product details...`
+            : 'Searching Open Food Facts product catalog...',
+        );
 
         try {
-          const resp = await fetch(`/api/barcode/${encodeURIComponent(cleaned)}`, {
+          const resp = await fetch(`/api/barcode/${encodeURIComponent(lookupCandidate)}`, {
             signal: controller.signal,
           });
           const json = (await resp.json().catch(() => ({}))) as {
@@ -219,19 +323,38 @@ export const ScanProductPage: React.FC = () => {
             product?: OpenFoodFactsPayload;
           };
 
-          if (controller.signal.aborted) return;
+          if (controller.signal.aborted) return { foundExpiry };
 
           if (json.found && json.product) {
             const mapped = mapOpenFoodFactsProduct(json.product);
-            applyBarcodeEntry(mapped);
-            setBarcodeMatchSource('openfoodfacts');
+            applyBarcodeEntry(mapped, {
+              ...qrOverrides,
+              note: resolvedExpiry
+                ? `Matched "${mapped.name}" via Open Food Facts + decoded expiry date: ${resolvedExpiry}. Please confirm before saving.`
+                : mapped.note,
+            });
+            setBarcodeMatchSource(resolvedExpiry ? 'gs1' : 'openfoodfacts');
             if (options?.showToastOnMatch) {
-              pushToast('success', `Found "${mapped.name}" via Open Food Facts. Enter expiry date below.`);
+              pushToast(
+                'success',
+                resolvedExpiry
+                  ? `Found "${mapped.name}" (Exp: ${resolvedExpiry}).`
+                  : `Found "${mapped.name}" via Open Food Facts. Enter expiry date below.`,
+              );
             }
-            if (options?.fromModal) {
-              setScannerModalOpen(false);
-              stopCamera();
+            finishModalIfNeeded();
+            return { foundExpiry };
+          }
+
+          if (resolvedExpiry || parsed.productName) {
+            setBarcodeMatchSource(resolvedExpiry ? 'gs1' : 'qr');
+            setBarcodeNote(
+              `${parsed.summary} Not listed in Open Food Facts—please confirm remaining fields below.`,
+            );
+            if (options?.showToastOnMatch) {
+              pushToast('success', parsed.summary);
             }
+            finishModalIfNeeded();
           } else {
             setBarcodeMatchSource(null);
             setBarcodeNote(
@@ -239,108 +362,153 @@ export const ScanProductPage: React.FC = () => {
             );
           }
         } catch (err) {
-          if (err instanceof DOMException && err.name === 'AbortError') return;
-          setBarcodeMatchSource(null);
-          setBarcodeNote(
-            'Could not reach Open Food Facts right now. Enter product details and expiry date manually below.',
-          );
+          if (err instanceof DOMException && err.name === 'AbortError') {
+            return { foundExpiry };
+          }
+          if (resolvedExpiry || parsed.productName) {
+            setBarcodeMatchSource(resolvedExpiry ? 'gs1' : 'qr');
+            setBarcodeNote(
+              `${parsed.summary} Open Food Facts is unreachable right now—confirm details below.`,
+            );
+            finishModalIfNeeded();
+          } else {
+            setBarcodeMatchSource(null);
+            setBarcodeNote(
+              'Could not reach Open Food Facts right now. Enter product details and expiry date manually below.',
+            );
+          }
         } finally {
           if (!controller.signal.aborted) {
             setBarcodeLoading(false);
           }
         }
+        return { foundExpiry };
+      }
+
+      setBarcodeLoading(false);
+      if (parsed.productName || resolvedExpiry || parsed.batchNumber) {
+        setBarcodeMatchSource(resolvedExpiry ? 'gs1' : 'qr');
+        setBarcodeNote(`${parsed.summary} Verify fields below before saving.`);
+        if (options?.showToastOnMatch) {
+          pushToast('success', parsed.summary);
+        }
+        finishModalIfNeeded();
       } else {
-        setBarcodeLoading(false);
         setBarcodeMatchSource(null);
         setBarcodeNote(
-          'Enter an 8–14 digit EAN/UPC retail barcode, tap a sample barcode chip, or type product details manually below.',
+          parsed.kind === 'url'
+            ? 'QR code contains a web link without a product barcode or expiry date. Enter product details below.'
+            : 'Scan a QR code, GS1-128 code, or 8–14 digit EAN/UPC retail barcode, tap a sample chip, or enter product details below.',
         );
       }
+      return { foundExpiry };
     },
-    [applyBarcodeEntry, pushToast, stopCamera],
+    [applyBarcodeEntry, pushToast, stopCamera, unlockLiveScan],
   );
 
-  // Live camera frame barcode detection loop when camera is active
+  // Continuous live camera QR + barcode frame scanning loop (native BarcodeDetector + ZXing fallback)
   useEffect(() => {
-    if (!cameraActive || !barcodeDetectorSupported) return;
+    if (!cameraActive) return;
 
-    let active = true;
-    // @ts-expect-error BarcodeDetector is experimental in Chromium
-    const detector = new window.BarcodeDetector({
-      formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128'],
-    });
+    let cancelled = false;
+    let timerId: number | undefined;
+    const scanDelayMs = barcodeDetectorSupported ? 180 : 280;
 
-    const intervalId = window.setInterval(async () => {
-      if (!active) return;
+    const scanNextFrame = async () => {
+      if (cancelled) return;
       const targetVideo = scannerModalOpen ? modalVideoRef.current : videoRef.current;
-      if (!targetVideo || targetVideo.readyState < 2) return;
-      try {
-        const codes = await detector.detect(targetVideo);
-        if (codes && codes.length > 0 && codes[0].rawValue) {
-          const detected = String(codes[0].rawValue).trim();
-          if (detected && detected !== liveLockedBarcode) {
-            setLiveLockedBarcode(detected);
-            void handleBarcodeCheck(detected, {
+
+      if (
+        !lockedCodeRef.current &&
+        targetVideo &&
+        targetVideo.readyState >= 2 &&
+        targetVideo.videoWidth > 0 &&
+        targetVideo.videoHeight > 0
+      ) {
+        try {
+          const decoded = await decodeBarcodeFromVideoFrame(
+            targetVideo,
+            scratchCanvasRef.current,
+          );
+          if (!cancelled && decoded?.rawValue && decoded.rawValue !== lockedCodeRef.current) {
+            lockedCodeRef.current = decoded.rawValue;
+            setLiveLockedBarcode(decoded.rawValue);
+            setLiveScanFormat(decoded.format || null);
+            void handleBarcodeCheck(decoded.rawValue, {
               fromModal: scannerModalOpen,
               showToastOnMatch: true,
+              format: decoded.format,
             });
           }
+        } catch {
+          // Ignore single-frame decoding errors and keep scanning
         }
-      } catch {
-        // Ignore single-frame detection errors
       }
-    }, 500);
+
+      if (!cancelled) {
+        timerId = window.setTimeout(scanNextFrame, scanDelayMs);
+      }
+    };
+
+    timerId = window.setTimeout(scanNextFrame, 200);
 
     return () => {
-      active = false;
-      window.clearInterval(intervalId);
+      cancelled = true;
+      if (timerId !== undefined) window.clearTimeout(timerId);
     };
-  }, [barcodeDetectorSupported, cameraActive, handleBarcodeCheck, liveLockedBarcode, scannerModalOpen]);
+  }, [barcodeDetectorSupported, cameraActive, handleBarcodeCheck, scannerModalOpen]);
+
+  const attachStreamToActiveVideo = useCallback(
+    (stream: MediaStream) => {
+      const target = scannerModalOpen ? modalVideoRef.current : videoRef.current;
+      if (target) {
+        if (target.srcObject !== stream) {
+          target.srcObject = stream;
+        }
+        target.play().catch(() => {});
+      }
+    },
+    [scannerModalOpen],
+  );
 
   const startCamera = async () => {
     setCameraError(null);
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      setCameraError(
-        'Camera API is not available in this browser context. Upload an image or use the instant barcode chips below.',
-      );
+    unlockLiveScan();
+    if (streamRef.current) {
+      setCameraActive(true);
+      attachStreamToActiveVideo(streamRef.current);
       return;
     }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: 'environment' } },
-        audio: false,
-      });
+      const stream = await getCameraMediaStream('environment');
       streamRef.current = stream;
       setCameraActive(true);
       window.setTimeout(() => {
-        const target = scannerModalOpen ? modalVideoRef.current : videoRef.current;
-        if (target) {
-          target.srcObject = stream;
-          target.play().catch(() => {});
-        }
+        attachStreamToActiveVideo(stream);
       }, 60);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Permission denied';
       setCameraError(
-        `Could not open camera (${msg}). You can upload a barcode/product image or use the sample barcode chips below.`,
+        `Could not open camera (${msg}). You can upload a QR/barcode/product image or use the sample barcode chips below.`,
       );
     }
   };
 
   useEffect(() => {
     if (!cameraActive || !streamRef.current) return;
-    const target = scannerModalOpen ? modalVideoRef.current : videoRef.current;
-    if (target && target.srcObject !== streamRef.current) {
-      target.srcObject = streamRef.current;
-      target.play().catch(() => {});
-    }
-  }, [cameraActive, scannerModalOpen]);
+    attachStreamToActiveVideo(streamRef.current);
+  }, [attachStreamToActiveVideo, cameraActive, scannerModalOpen]);
 
-  const runBrowserBarcodeDetector = async (imageDataUrl: string) => {
-    const detected = await decodeBarcodeFromImage(imageDataUrl);
-    if (detected) {
-      await handleBarcodeCheck(detected, { showToastOnMatch: true });
+  const runBrowserBarcodeDetector = async (imageDataUrl: string): Promise<boolean> => {
+    const decoded = await decodeScanResultFromImage(imageDataUrl);
+    if (decoded?.rawValue) {
+      const result = await handleBarcodeCheck(decoded.rawValue, {
+        showToastOnMatch: true,
+        format: decoded.format,
+      });
+      return result.foundExpiry;
     }
+    return false;
   };
 
   const processCapturedImage = async (
@@ -370,7 +538,7 @@ export const ScanProductPage: React.FC = () => {
     setOcrLoading(true);
     setScannerModalOpen(false);
 
-    await runBrowserBarcodeDetector(dataUrl);
+    decodedExpiryDuringCaptureRef.current = await runBrowserBarcodeDetector(dataUrl);
 
     const controller = new AbortController();
     const timeoutId = window.setTimeout(() => controller.abort(), 8_000);
@@ -466,16 +634,16 @@ export const ScanProductPage: React.FC = () => {
         setExpiryDate(ex.expiryDate);
         setNoExpiryDate(false);
         setExpirySource('OCR Extraction');
-      } else {
+      } else if (!decodedExpiryDuringCaptureRef.current) {
         setExpirySource('Manual Entry');
       }
       const conf = typeof ex.confidence === 'number' ? ex.confidence : null;
       if (conf !== null) setOcrConfidence(conf);
       if (ex.rawDetectedText) setRawOcrText(ex.rawDetectedText);
 
-      if (!ex.expiryDate || (conf !== null && conf < 70)) {
+      if ((!ex.expiryDate && !decodedExpiryDuringCaptureRef.current) || (conf !== null && conf < 70)) {
         setOcrError(
-          !ex.expiryDate
+          !ex.expiryDate && !decodedExpiryDuringCaptureRef.current
             ? 'OCR could not clearly read an expiry date on this image. Please select the expiry date manually below before saving.'
             : `OCR confidence is low (${conf}%). Please review and adjust the extracted fields and expiry date below before saving.`,
         );
@@ -697,14 +865,25 @@ export const ScanProductPage: React.FC = () => {
                 <>
                   <video
                     ref={videoRef}
+                    autoPlay
                     playsInline
                     muted
                     className="w-full h-full object-cover"
                   />
                   <div className="absolute inset-6 border-2 border-dashed border-white/70 rounded-xl pointer-events-none" />
                   {liveLockedBarcode && (
-                    <div className="absolute top-3 left-3 px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-xs font-mono font-semibold shadow">
-                      Detected: {liveLockedBarcode}
+                    <div className="absolute top-3 inset-x-3 flex items-center justify-between gap-2">
+                      <div className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-xs font-mono font-semibold shadow truncate max-w-[70%]">
+                        {liveScanFormat === 'qr_code' ? 'QR' : 'Detected'}: {liveLockedBarcode}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={unlockLiveScan}
+                        className="saas-btn px-2.5 py-1 rounded-lg bg-white text-[#14452F] text-xs font-semibold shadow inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                      >
+                        <RefreshCw className="w-3 h-3" aria-hidden="true" />
+                        <span>Scan Again</span>
+                      </button>
                     </div>
                   )}
                   <div className="absolute bottom-3 inset-x-3 flex justify-center gap-2">
@@ -734,12 +913,12 @@ export const ScanProductPage: React.FC = () => {
                 <div className="text-center p-6 text-white/85 space-y-3">
                   <Camera className="w-10 h-10 mx-auto opacity-80" aria-hidden="true" />
                   <div className="text-sm font-medium">
-                    Point camera at printed expiry date or upload barcode/packaging photo
+                    Point camera at QR code, barcode, or printed expiry date
                   </div>
                   <p className="text-xs text-white/65 max-w-xs mx-auto">
                     {barcodeDetectorSupported
-                      ? 'Live camera BarcodeDetector + Local & Server OCR ready.'
-                      : 'Image barcode decoder, Open Food Facts lookup & Local OCR ready.'}
+                      ? 'Live QR & barcode scanner (Native + ZXing fallback) & OCR ready.'
+                      : 'Live QR & barcode scanner (ZXing), Open Food Facts & OCR ready.'}
                   </p>
                 </div>
               )}
@@ -840,30 +1019,32 @@ export const ScanProductPage: React.FC = () => {
             <div className="flex items-center justify-between gap-2">
               <h2 className="font-display text-base font-bold text-[#18221D] flex items-center gap-2">
                 <Barcode className="w-4 h-4 text-[#14452F]" aria-hidden="true" />
-                <span>2. Barcode Identification</span>
+                <span>2. Barcode & QR Identification</span>
               </h2>
               {barcodeMatchSource && (
                 <span className="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-[11px] font-semibold text-emerald-800">
                   {barcodeMatchSource === 'openfoodfacts'
                     ? 'Open Food Facts'
                     : barcodeMatchSource === 'gs1'
-                      ? 'GS1-128 Decoded'
-                      : 'Local Catalog Match'}
+                      ? 'GS1 / Expiry Decoded'
+                      : barcodeMatchSource === 'qr'
+                        ? 'QR Code Decoded'
+                        : 'Local Catalog Match'}
                 </span>
               )}
             </div>
 
             <p className="text-xs text-[#5C6B62]">
-              Identifies product name & category from Open Food Facts + Indian household catalog. Retail barcodes do not store expiry dates—set or scan expiry separately on the right.
+              Supports retail barcodes, QR codes (raw GTIN, GS1 Digital Link, JSON, or text labels), and Open Food Facts lookup. Confirm the expiry date separately on the right.
             </p>
 
             <div className="flex gap-2">
               <input
                 type="text"
-                aria-label="Manual Barcode / Test Barcode"
+                aria-label="Manual Barcode / QR Code"
                 value={barcode}
                 onChange={(e) => void handleBarcodeCheck(e.target.value)}
-                placeholder="Manual Barcode / Test Barcode (e.g. 8901425001234)..."
+                placeholder="Barcode, GS1-128, or QR payload (e.g. 8901425001234)..."
                 className="flex-1 px-3 py-2 rounded-lg border border-[#D4DDD6] text-sm font-mono focus:outline-none focus:border-[#14452F]"
               />
               {barcode && (
@@ -1205,10 +1386,10 @@ export const ScanProductPage: React.FC = () => {
             <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#EEF2EE]">
               <div>
                 <h3 id="scanner-modal-title" className="font-display text-lg font-bold text-[#13221B]">
-                  Barcode & Product Scanner
+                  QR, Barcode & Product Scanner
                 </h3>
                 <p className="text-xs text-[#5C6B62]">
-                  Use live camera scan, upload a barcode photo, or test with one-click sample chips.
+                  Use live camera scan (QR + retail barcodes), upload a photo, or test with one-click sample chips.
                 </p>
               </div>
               <button
@@ -1224,16 +1405,32 @@ export const ScanProductPage: React.FC = () => {
               </button>
             </div>
 
-            <div className="aspect-[16/9] w-full rounded-xl overflow-hidden bg-[#13221B] border border-[#DCE4DE] relative flex items-center justify-center">
+            <div className="aspect-[4/3] sm:aspect-[16/9] w-full rounded-xl overflow-hidden bg-[#13221B] border border-[#DCE4DE] relative flex items-center justify-center">
               {cameraActive ? (
                 <>
                   <video
                     ref={modalVideoRef}
+                    autoPlay
                     playsInline
                     muted
                     className="w-full h-full object-cover"
                   />
                   <div className="absolute inset-x-10 inset-y-6 border-2 border-dashed border-emerald-300/80 rounded-xl pointer-events-none" />
+                  {liveLockedBarcode && (
+                    <div className="absolute top-3 inset-x-3 flex items-center justify-between gap-2">
+                      <div className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-xs font-mono font-semibold shadow truncate max-w-[70%]">
+                        {liveScanFormat === 'qr_code' ? 'QR' : 'Detected'}: {liveLockedBarcode}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={unlockLiveScan}
+                        className="saas-btn px-2.5 py-1 rounded-lg bg-white text-[#14452F] text-xs font-semibold shadow inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                      >
+                        <RefreshCw className="w-3 h-3" aria-hidden="true" />
+                        <span>Scan Again</span>
+                      </button>
+                    </div>
+                  )}
                   <div className="absolute bottom-3 inset-x-3 flex justify-center gap-2">
                     <button
                       type="button"
@@ -1255,7 +1452,7 @@ export const ScanProductPage: React.FC = () => {
                 <div className="text-center p-5 text-white/85 space-y-2">
                   <ScanBarcode className="w-9 h-9 mx-auto text-emerald-300" aria-hidden="true" />
                   <div className="text-sm font-medium">
-                    Camera Ready for Barcode & Label Scan
+                    Camera Ready for QR, Barcode & Label Scan
                   </div>
                   <div className="flex flex-wrap justify-center gap-2 pt-1">
                     <button

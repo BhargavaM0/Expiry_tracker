@@ -206,6 +206,8 @@ test('barcode lookup separates standard EAN product lookup from GS1 expiry extra
   assert.equal(ean.gs1ExpiryDate, null);
 
   const gs1 = lookupBarcode('010890142500123417261228');
+  assert.equal(gs1.found, true);
+  assert.equal(gs1.entry?.name, 'Nandini GoodLife Toned Milk');
   assert.equal(gs1.gs1ExpiryDate, '2026-12-28');
 });
 

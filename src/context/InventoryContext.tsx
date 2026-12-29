@@ -1,5 +1,12 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import {
+  getRedirectResult,
+  onAuthStateChanged,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut,
+  type User,
+} from 'firebase/auth';
 import {
   Timestamp,
   collection,
@@ -16,7 +23,19 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { createSampleState, DEFAULT_SETTINGS } from '../data/sampleData';
-import { auth, db, googleProvider, handleFirestoreError, OperationType } from '../firebase';
+import {
+  auth,
+  db,
+  ensureAuthPersistence,
+  googleProvider,
+  handleFirestoreError,
+  isEmbeddedIframe,
+  isFirebaseConfigured,
+  isInAppBrowser,
+  mapGoogleAuthError,
+  OperationType,
+  shouldFallbackToRedirect,
+} from '../firebase';
 import type {
   AppPage,
   AppState,
@@ -71,6 +90,7 @@ interface InventoryContextValue {
   authReady: boolean;
   authLoading: boolean;
   authError: string | null;
+  authErrorCode: string | null;
   dataLoading: boolean;
   state: AppState;
   metrics: DashboardMetrics;
@@ -83,6 +103,8 @@ interface InventoryContextValue {
   closeCommandPalette: () => void;
   toasts: ToastMessage[];
   signInWithGoogle: () => Promise<void>;
+  signInWithGoogleRedirect: () => Promise<void>;
+  continueWithDemoAccount: () => void;
   signInWithEmail: (email: string, displayName?: string) => void;
   signInWithPhone: (formattedPhone: string) => void;
   clearAuthError: () => void;
@@ -116,6 +138,29 @@ const InventoryContext = createContext<InventoryContextValue | null>(null);
 
 const DEMO_STORAGE_KEY = 'expirytracker_demo_state_v1';
 const LOCAL_AUTH_SESSION_KEY = 'expirytracker_auth_session_v1';
+const PENDING_REDIRECT_KEY = 'expirytracker_pending_google_redirect_v1';
+
+function setPendingGoogleRedirect(pending: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (pending) {
+      window.sessionStorage.setItem(PENDING_REDIRECT_KEY, '1');
+    } else {
+      window.sessionStorage.removeItem(PENDING_REDIRECT_KEY);
+    }
+  } catch {
+    // Ignore storage restrictions
+  }
+}
+
+function hasPendingGoogleRedirect(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.sessionStorage.getItem(PENDING_REDIRECT_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
 
 function loadLocalAuthSession(): AuthSession | null {
   if (typeof window === 'undefined') return null;
@@ -282,6 +327,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [authReady, setAuthReady] = useState(false);
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authErrorCode, setAuthErrorCode] = useState<string | null>(null);
   const [dataLoading, setDataLoading] = useState(false);
   const [profileReadyUid, setProfileReadyUid] = useState<string | null>(null);
 
@@ -394,72 +440,142 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     return () => window.clearInterval(timer);
   }, []);
 
-  // Auth listener + ensure user profile doc exists in Firestore when signed in
+  // Auth listener + redirect result recovery + ensure user profile doc exists in Firestore
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
-      setUser(firebaseUser);
-      setAuthError(null);
+    let active = true;
+    let unsub: (() => void) | undefined;
 
-      if (!firebaseUser) {
-        setProfileReadyUid(null);
-        const restoredDemo = loadStateFromLocalStorage(DEMO_STORAGE_KEY, true);
-        stateRef.current = restoredDemo;
-        setProducts(restoredDemo.products);
-        setNotifications(restoredDemo.notifications);
-        setConsumptionHistory(restoredDemo.consumptionHistory);
-        setSettings(restoredDemo.settings);
-        setLastUpdated(restoredDemo.lastUpdated);
-        setDataLoading(false);
-        setAuthReady(true);
-        return;
-      }
+    const completeRedirectIfPresent = async () => {
+      await ensureAuthPersistence();
+      if (!active || !isFirebaseConfigured) return;
 
-      // Immediately restore cached local state for this signed-in user while Firestore syncs
-      const cachedUserState = loadStateFromLocalStorage(getUserStorageKey(firebaseUser.uid), false);
-      if (cachedUserState.products.length > 0) {
-        stateRef.current = cachedUserState;
-        setProducts(cachedUserState.products);
-        setNotifications(cachedUserState.notifications);
-        setConsumptionHistory(cachedUserState.consumptionHistory);
-        setSettings(cachedUserState.settings);
-        setLastUpdated(cachedUserState.lastUpdated);
-      }
-
-      setDataLoading(true);
-      const profilePath = `users/${firebaseUser.uid}`;
+      const wasRedirecting = hasPendingGoogleRedirect();
       try {
-        const userRef = doc(db, 'users', firebaseUser.uid);
-        const snap = await getDoc(userRef);
-        if (!snap.exists()) {
-          const initialName = (
-            firebaseUser.displayName ||
-            firebaseUser.email?.split('@')[0] ||
-            'User'
-          ).slice(0, 80);
-          const initialProfile = stripUndefined({
-            uid: firebaseUser.uid,
-            userName: initialName,
-            householdLabel: DEFAULT_SETTINGS.householdLabel.slice(0, 100),
-            photoURL: firebaseUser.photoURL ? firebaseUser.photoURL.slice(0, 512) : undefined,
-            reminderIntervals: DEFAULT_SETTINGS.reminderIntervals,
-            thresholds: DEFAULT_SETTINGS.thresholds,
-            defaultViewMode: DEFAULT_SETTINGS.defaultViewMode,
-            browserNotificationsEnabled: false,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-          await setDoc(userRef, initialProfile);
+        const redirectResult = await getRedirectResult(auth);
+        if (!active) return;
+        if (redirectResult?.user) {
+          setPendingGoogleRedirect(false);
+          setLocalAuthSession(null);
+          saveLocalAuthSession(null);
+          setAuthError(null);
+          setAuthErrorCode(null);
+          pushToast(
+            'success',
+            `Signed in with Google as ${redirectResult.user.displayName || redirectResult.user.email || 'Google User'}.`,
+          );
+          navigate('dashboard');
+          return;
         }
-        setProfileReadyUid(firebaseUser.uid);
+        if (wasRedirecting) {
+          setPendingGoogleRedirect(false);
+        }
       } catch (err) {
-        setDataLoading(false);
-        setAuthReady(true);
-        handleFirestoreError(err, OperationType.GET, profilePath);
+        if (!active) return;
+        setPendingGoogleRedirect(false);
+        const mapped = mapGoogleAuthError(err);
+        setAuthError(mapped.message);
+        setAuthErrorCode(mapped.code);
       }
-      setAuthReady(true);
+    };
+
+    void completeRedirectIfPresent().finally(() => {
+      if (!active) return;
+      unsub = onAuthStateChanged(auth, async (firebaseUser) => {
+        if (!active) return;
+        setUser(firebaseUser);
+
+        if (!firebaseUser) {
+          setProfileReadyUid(null);
+          const restoredDemo = loadStateFromLocalStorage(DEMO_STORAGE_KEY, true);
+          stateRef.current = restoredDemo;
+          setProducts(restoredDemo.products);
+          setNotifications(restoredDemo.notifications);
+          setConsumptionHistory(restoredDemo.consumptionHistory);
+          setSettings(restoredDemo.settings);
+          setLastUpdated(restoredDemo.lastUpdated);
+          setDataLoading(false);
+          setAuthReady(true);
+          return;
+        }
+
+        // Clear any pending redirect marker & local demo session once Google auth succeeds
+        if (hasPendingGoogleRedirect()) {
+          setPendingGoogleRedirect(false);
+          setLocalAuthSession(null);
+          saveLocalAuthSession(null);
+          setCurrentPage((prev) => (prev === 'login' || prev === 'landing' ? 'dashboard' : prev));
+          if (typeof window !== 'undefined') {
+            window.sessionStorage.setItem('expirytracker_current_page', 'dashboard');
+          }
+        }
+        setAuthError(null);
+        setAuthErrorCode(null);
+
+        // Immediately restore cached local state for this signed-in user while Firestore syncs
+        const cachedUserState = loadStateFromLocalStorage(getUserStorageKey(firebaseUser.uid), false);
+        if (cachedUserState.products.length > 0) {
+          stateRef.current = cachedUserState;
+          setProducts(cachedUserState.products);
+          setNotifications(cachedUserState.notifications);
+          setConsumptionHistory(cachedUserState.consumptionHistory);
+          setSettings(cachedUserState.settings);
+          setLastUpdated(cachedUserState.lastUpdated);
+        }
+
+        setDataLoading(true);
+        const profilePath = `users/${firebaseUser.uid}`;
+        try {
+          const userRef = doc(db, 'users', firebaseUser.uid);
+          const snap = await getDoc(userRef);
+          if (!snap.exists()) {
+            const initialName = (
+              firebaseUser.displayName ||
+              firebaseUser.email?.split('@')[0] ||
+              'User'
+            ).slice(0, 80);
+            const initialProfile = stripUndefined({
+              uid: firebaseUser.uid,
+              userName: initialName,
+              householdLabel: DEFAULT_SETTINGS.householdLabel.slice(0, 100),
+              photoURL: firebaseUser.photoURL ? firebaseUser.photoURL.slice(0, 512) : undefined,
+              reminderIntervals: DEFAULT_SETTINGS.reminderIntervals,
+              thresholds: DEFAULT_SETTINGS.thresholds,
+              defaultViewMode: DEFAULT_SETTINGS.defaultViewMode,
+              browserNotificationsEnabled: false,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+            await setDoc(userRef, initialProfile);
+          }
+          if (active) setProfileReadyUid(firebaseUser.uid);
+        } catch (err) {
+          if (active) {
+            setDataLoading(false);
+            setAuthReady(true);
+          }
+          const errCode = (err as { code?: string })?.code || '';
+          const errMsg = err instanceof Error ? err.message : String(err);
+          // Gracefully continue with cached local state if mobile device is offline or Firestore unreachable
+          if (
+            errCode === 'unavailable' ||
+            errCode === 'failed-precondition' ||
+            errMsg.includes('client is offline') ||
+            errMsg.includes('network')
+          ) {
+            console.warn('Firestore profile sync deferred (offline):', errMsg);
+            return;
+          }
+          handleFirestoreError(err, OperationType.GET, profilePath);
+        }
+        if (active) setAuthReady(true);
+      });
     });
-    return unsub;
-  }, []);
+
+    return () => {
+      active = false;
+      unsub?.();
+    };
+  }, [navigate, pushToast]);
 
   // Real-time Firestore subscriptions when signed in with Google
   useEffect(() => {
@@ -677,30 +793,128 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
   }, [authReady, commitLocalState, notifications, now, profileReadyUid, user]);
 
+  const signInWithGoogleRedirect = useCallback(async () => {
+    setAuthLoading(true);
+    setAuthError(null);
+    setAuthErrorCode(null);
+
+    if (!isFirebaseConfigured) {
+      setAuthErrorCode('auth/unconfigured');
+      setAuthError(
+        'Firebase Google Sign-In is not configured in this environment. Continue with Demo Account, Email, or Phone OTP.',
+      );
+      setAuthLoading(false);
+      return;
+    }
+
+    if (isInAppBrowser()) {
+      setAuthErrorCode('auth/disallowed-useragent');
+      setAuthError(
+        'Google blocks sign-in inside in-app browsers (WhatsApp, Instagram, Facebook, etc.). Open this page in Safari or Chrome, or continue with Demo Account / Email / Phone OTP.',
+      );
+      setAuthLoading(false);
+      return;
+    }
+
+    if (isEmbeddedIframe()) {
+      setAuthErrorCode('auth/iframe-redirect-blocked');
+      setAuthError(
+        'Redirect sign-in cannot finish inside an embedded preview frame. Open this app in its own browser tab, try Continue with Google again, or use Demo Account.',
+      );
+      setAuthLoading(false);
+      return;
+    }
+
+    try {
+      await ensureAuthPersistence();
+      setPendingGoogleRedirect(true);
+      await signInWithRedirect(auth, googleProvider);
+    } catch (err) {
+      setPendingGoogleRedirect(false);
+      const mapped = mapGoogleAuthError(err);
+      setAuthError(mapped.message);
+      setAuthErrorCode(mapped.code);
+      setAuthLoading(false);
+    }
+  }, []);
+
   const signInWithGoogle = useCallback(async () => {
     setAuthLoading(true);
     setAuthError(null);
+    setAuthErrorCode(null);
+
+    if (!isFirebaseConfigured) {
+      setAuthErrorCode('auth/unconfigured');
+      setAuthError(
+        'Firebase Google Sign-In is not configured in this environment. Continue with Demo Account, Email, or Phone OTP.',
+      );
+      setAuthLoading(false);
+      return;
+    }
+
+    let fallingBackToRedirect = false;
     try {
+      await ensureAuthPersistence();
       const cred = await signInWithPopup(auth, googleProvider);
       if (cred.user) {
+        setPendingGoogleRedirect(false);
         setLocalAuthSession(null);
         saveLocalAuthSession(null);
-        pushToast('success', `Signed in with Google as ${cred.user.displayName || cred.user.email || 'Google User'}.`);
+        pushToast(
+          'success',
+          `Signed in with Google as ${cred.user.displayName || cred.user.email || 'Google User'}.`,
+        );
         navigate('dashboard');
       }
     } catch (err) {
-      const code = (err as { code?: string })?.code || '';
-      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-        setAuthError('Google sign-in popup was closed before completing login. Please try again.');
-      } else if (code === 'auth/popup-blocked') {
-        setAuthError('Your browser blocked the Google sign-in popup. Please allow popups for this site and retry.');
+      const mapped = mapGoogleAuthError(err);
+
+      // Graceful mobile fallback: if popup is blocked or unsupported outside an iframe/in-app browser, redirect seamlessly
+      if (
+        shouldFallbackToRedirect(mapped.code) &&
+        !isEmbeddedIframe() &&
+        !isInAppBrowser()
+      ) {
+        try {
+          fallingBackToRedirect = true;
+          setPendingGoogleRedirect(true);
+          pushToast('info', 'Opening Google Sign-In in this tab...');
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        } catch (redirectErr) {
+          fallingBackToRedirect = false;
+          setPendingGoogleRedirect(false);
+          const redirectMapped = mapGoogleAuthError(redirectErr);
+          setAuthError(redirectMapped.message);
+          setAuthErrorCode(redirectMapped.code);
+          return;
+        }
+      }
+
+      if (isInAppBrowser() && shouldFallbackToRedirect(mapped.code)) {
+        setAuthErrorCode('auth/disallowed-useragent');
+        setAuthError(
+          'Google blocks sign-in inside embedded in-app browsers. Open this link in Safari or Chrome, or continue with Email, Phone OTP, or the Demo Account below.',
+        );
       } else {
-        const msg = err instanceof Error ? err.message : 'Unable to sign in with Google.';
-        setAuthError(msg);
+        setAuthError(mapped.message);
+        setAuthErrorCode(mapped.code);
       }
     } finally {
-      setAuthLoading(false);
+      if (!fallingBackToRedirect) {
+        setAuthLoading(false);
+      }
     }
+  }, [navigate, pushToast]);
+
+  const continueWithDemoAccount = useCallback(() => {
+    setPendingGoogleRedirect(false);
+    setAuthError(null);
+    setAuthErrorCode(null);
+    setLocalAuthSession(null);
+    saveLocalAuthSession(null);
+    pushToast('info', 'Opened your local EXPIRY TRACKER demo workspace.');
+    navigate('dashboard');
   }, [navigate, pushToast]);
 
   const signInWithEmail = useCallback(
@@ -720,6 +934,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       setLocalAuthSession(nextSession);
       saveLocalAuthSession(nextSession);
       setAuthError(null);
+      setAuthErrorCode(null);
       pushToast('success', `Signed in via Email as ${resolvedName}.`);
       navigate('dashboard');
     },
@@ -741,6 +956,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       setLocalAuthSession(nextSession);
       saveLocalAuthSession(nextSession);
       setAuthError(null);
+      setAuthErrorCode(null);
       pushToast('success', `Phone verified (${formattedPhone}). Signed in.`);
       navigate('dashboard');
     },
@@ -749,6 +965,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const clearAuthError = useCallback(() => {
     setAuthError(null);
+    setAuthErrorCode(null);
   }, []);
 
   const signOutUser = useCallback(async () => {
@@ -1733,6 +1950,7 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     authReady,
     authLoading,
     authError,
+    authErrorCode,
     dataLoading,
     state,
     metrics,
@@ -1745,6 +1963,8 @@ export const InventoryProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     closeCommandPalette,
     toasts,
     signInWithGoogle,
+    signInWithGoogleRedirect,
+    continueWithDemoAccount,
     signInWithEmail,
     signInWithPhone,
     clearAuthError,

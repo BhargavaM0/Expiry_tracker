@@ -647,12 +647,12 @@ const ToastStack: React.FC<{
   return (
     <div
       aria-live="polite"
-      className="fixed bottom-20 lg:bottom-6 right-4 z-50 flex flex-col gap-2 max-w-sm w-[calc(100%-2rem)]"
+      className="pointer-events-none fixed bottom-20 lg:bottom-6 right-4 z-50 flex flex-col gap-2 max-w-sm w-[calc(100%-2rem)]"
     >
       {toasts.map((t) => (
         <div
           key={t.id}
-          className={`saas-toast-enter relative overflow-hidden flex items-start gap-2.5 px-4 py-3 rounded-xl border shadow-lg bg-white text-sm ${
+          className={`pointer-events-auto saas-toast-enter relative overflow-hidden flex items-start gap-2.5 px-4 py-3 rounded-xl border shadow-lg bg-white text-sm ${
             t.type === 'error'
               ? 'border-red-200 text-red-900'
               : t.celebrate
